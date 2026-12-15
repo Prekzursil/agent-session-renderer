@@ -275,7 +275,7 @@ jobs:
 
       # Pinned to match ci.yml's cockpit job: a floating @stable would change the
       # compiler under a release build.
-      - uses: dtolnay/rust-toolchain@f00cc37de62c899691b45db1cc585604520c95a7 # 1.91.0
+      - uses: dtolnay/rust-toolchain@43b13e76e3d4fded9a5cfc740dff602b4c0f0361 # 1.96.1
 
       # NOTE: deliberately no Swatinem/rust-cache here, unlike ci.yml. CI caches to
       # keep fix iterations cheap; a release build is rare and should not be able to
