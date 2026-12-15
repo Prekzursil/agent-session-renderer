@@ -32,7 +32,7 @@ import argparse
 import os
 import sys
 
-from llm_anthology import __version__, build, corpus, demo, index, loaders, render_html
+from llm_anthology import __version__, build, cli_wave6b, corpus, demo, index, loaders, render_html
 from llm_anthology.adapters import codex_state
 
 # How many ingest errors get a detail line before the rest are summarised. A tree of
@@ -170,12 +170,12 @@ def build_parser():
         "--gemini-export (without it, grouping is a labelled provisional "
         "heuristic, and the mode used is printed either way)",
     )
+    cli_wave6b.register_wave6b_subcommands(sub)
     return p
 
 
 def _export_specs(args):
     """The `(provider, path, second_path)` specs the export flags name, in flag order.
-
     A provider with no `--<provider>-export` contributes nothing — an omitted source is
     not read, which is the same no-fallback rule --grok-root and --claude-root follow.
     """
@@ -438,6 +438,9 @@ def main(argv=None):
     # is required, so the shared check still serves them unchanged.
     if args.cmd == "index":
         return _build_index(args)
+
+    if args.cmd in cli_wave6b.WAVE6B_COMMANDS:
+        return cli_wave6b.dispatch_wave6b(args)
 
     if not os.path.exists(args.src):
         print("ERROR: no such file or directory: %s" % args.src, file=sys.stderr)

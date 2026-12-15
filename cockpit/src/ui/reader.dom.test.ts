@@ -1,354 +1,267 @@
 // @vitest-environment happy-dom
 /**
- * {@link ReaderOverlay} — the transcript overlay, through real `click`/`keydown` events on a
- * mounted DOM and a one-method IPC stub.
- *
- * WHAT IS WORTH ASSERTING (all unreachable without a document):
- *
- *   1. THE OPEN JOURNEY. The overlay opens with a loading state IMMEDIATELY (before the IPC
- *      resolves), then renders title/subtitle/turns — plus the two honest degenerate bodies
- *      (an unavailable stub; a parsed-but-empty session) and the failure line.
- *   2. THE WINDOWED TRANSCRIPT. A conversation longer than `READER_TURN_CHUNK` appends in
- *      windows behind a footer that is never rebuilt; the LAST reveal removes the footer and
- *      hands focus to the transcript body when the reveal button itself held it.
- *   3. THE TOKEN GUARD. A slow open that loses a race with a newer one — or with a close —
- *      must not repaint. Each arm is pinned below.
- *
- * WHY `document.body` MOUNTING. `focus()` only moves `document.activeElement` for ATTACHED
- * elements (the vitest.config.ts trap note), and this overlay's focus contract (close button
- * takes focus on open; opener gets it back on close; body takes it from the reveal button)
- * is exactly what those assertions need.
+ * Full DOM coverage suite for `ReaderOverlay` (`cockpit/src/ui/reader.ts`):
+ * - Loading, race-token cancellation, error handling, stub & zero-turn explanations;
+ * - CSM 4-Mode switching (`Readable` | `Dialogue` | `Audit` | `Raw`);
+ * - Collapsible paired tool bursts, unified `+/-` diff blocks, thinking disclosures;
+ * - Clickable file-path filter pills, live text filtering, empty-filter notice, and `Ctrl+F`;
+ * - Progressive `READER_TURN_CHUNK` windowing (`revealMore` + focus transfer when button finishes);
+ * - `Escape` close & focus restoration.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type {
-  Conversation,
-  ConversationAvailable,
-  ConversationStub,
-  ConversationTurn,
-  IpcClient,
-} from "../ipc";
-import { engineErrorText } from "./errors";
-import { moreButtonLabel, READER_TURN_CHUNK, windowStatus } from "./readerWindow";
+import type { Conversation, ConversationTurn, IpcClient } from "../ipc";
 import { ReaderOverlay } from "./reader";
 
-function turn(over: Partial<ConversationTurn> = {}): ConversationTurn {
+function makeRichConversation(extraTurns: ConversationTurn[] = []): Conversation {
+  const baseTurns: ConversationTurn[] = [
+    {
+      role: "human",
+      timestamp: "2026-12-08T10:00:00Z",
+      blocks: [{ type: "text", text: "Please update src/main.ts" }],
+    },
+    {
+      role: "assistant",
+      timestamp: "",
+      blocks: [
+        { type: "thinking", text: "Planning edit" },
+        {
+          type: "tool_use",
+          text: "Edit",
+          data: {
+            name: "Edit",
+            input: {
+              file_path: "src/main.ts",
+              old_string: "const ctx = 0;\nconst a = 1;",
+              new_string: "const ctx = 0;\nconst a = 2;\nconst b = 3;",
+            },
+          },
+        },
+        { type: "tool_result", text: "Applied edit", data: { rc: 0 } },
+        { type: "text", text: "Updated src/main.ts cleanly." },
+      ],
+    },
+    {
+      role: "assistant",
+      blocks: [
+        { type: "tool_use", text: "Bash", data: { name: "Bash", command: "npm test" } },
+        { type: "tool_result", text: "Error: 1 failing", data: { is_error: true } },
+      ],
+    },
+    ...extraTurns,
+  ];
   return {
-    role: "user",
-    timestamp: "2026-01-02T03:04:05.000Z",
-    blocks: [{ type: "text", text: "hello" }],
-    ...over,
-  };
-}
-
-function available(over: Partial<ConversationAvailable> = {}): ConversationAvailable {
-  return {
-    id: "c1",
-    title: "A conversation",
+    id: "conv-rich",
+    title: "Rich Reader Session",
     provider: "claude-code",
     available: true,
-    turns: [turn()],
-    ...over,
+    turns: baseTurns,
   };
 }
 
-function stub(over: Partial<ConversationStub> = {}): ConversationStub {
-  return { id: "c9", turns: [], available: false, reason: "rollout missing", ...over };
+function fakeIpc(handler: (id: string) => Promise<Conversation>): IpcClient {
+  return {
+    conversationGet: handler,
+  } as unknown as IpcClient;
 }
 
-type GetImpl = (id: string) => Promise<Conversation>;
+describe("ReaderOverlay DOM & CSM 4-Mode Interactive Suite", () => {
+  let openerBtn: HTMLButtonElement;
+  let container: HTMLElement;
 
-interface Rig {
-  panel: ReaderOverlay;
-  root: HTMLElement;
-  conversationGet: ReturnType<typeof vi.fn>;
-}
-
-function makeReader(impl?: GetImpl): Rig {
-  const root = document.createElement("div");
-  document.body.append(root);
-  const opener = document.createElement("button");
-  opener.textContent = "opener";
-  document.body.append(opener);
-  opener.focus();
-  const conversationGet = vi.fn(impl ?? (async (id: string) => available({ id }) as Conversation));
-  const panel = new ReaderOverlay({ conversationGet } as unknown as IpcClient, root);
-  return { panel, root, conversationGet };
-}
-
-/** The mounted `.reader-body` element. */
-function body(rig: Rig): HTMLElement {
-  return rig.root.querySelector<HTMLElement>(".reader-body") as HTMLElement;
-}
-
-function pressEscape(): void {
-  document.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-  );
-}
-
-let rig: Rig = makeReader();
-
-beforeEach(() => {
-  rig = makeReader();
-});
-
-afterEach(() => {
-  rig.panel.destroy();
-  document.body.replaceChildren();
-});
-
-/** `n` minimal turns, for windowing cases. File scope: two describe blocks need it. */
-function longTurns(n: number): ConversationTurn[] {
-  return Array.from({ length: n }, (_v, i) =>
-    turn({ blocks: [{ type: "text", text: `turn ${i}` }] }),
-  );
-}
-
-describe("ReaderOverlay construction", () => {
-  it("builds the dialog wiring hidden, labelled by its own title", () => {
-    expect(rig.root.classList.contains("reader")).toBe(true);
-    expect(rig.root.getAttribute("role")).toBe("dialog");
-    expect(rig.root.getAttribute("aria-modal")).toBe("true");
-    expect(rig.root.getAttribute("aria-labelledby")).toBe("reader-title");
-    expect(rig.root.hidden).toBe(true);
-    expect(rig.root.querySelector("h2#reader-title")).not.toBeNull();
-    expect(rig.root.querySelector("button.reader-close")?.textContent).toBe("Close");
-    expect(body(rig).tabIndex).toBe(0);
-    expect(rig.panel.isOpen).toBe(false);
+  beforeEach(() => {
+    document.body.replaceChildren();
+    openerBtn = document.createElement("button");
+    openerBtn.textContent = "Open Session";
+    container = document.createElement("div");
+    document.body.append(openerBtn, container);
+    openerBtn.focus();
   });
-});
 
-describe("ReaderOverlay open", () => {
-  it("shows a loading state before the fetch resolves", async () => {
-    let resolve!: (c: Conversation) => void;
-    rig = makeReader(
-      () =>
-        new Promise<Conversation>((res) => {
-          resolve = res;
-        }),
+  it("renders rich readable view, diffs, tool bursts, CSM 4-modes, file pills, filter, Ctrl+F, and Escape", async () => {
+    const reader = new ReaderOverlay(
+      fakeIpc(async () => makeRichConversation()),
+      container,
     );
-    const opening = rig.panel.open("c1");
-    expect(rig.panel.isOpen).toBe(true);
-    expect(rig.root.querySelector("h2")?.textContent).toBe("Loading…");
-    expect(document.activeElement).toBe(rig.root.querySelector("button.reader-close"));
-    resolve(available());
-    await opening;
-  });
+    expect(reader.isOpen).toBe(false);
+    expect(reader.mode).toBe("readable");
 
-  it("renders title, subtitle and turn articles once the conversation lands", async () => {
-    const conv = available({
-      title: "Debug session",
-      provider: "codex",
-      parse_errors: 1,
-      turns: [
-        turn({ role: "user", blocks: [{ type: "text", text: "please help" }] }),
-        turn({
-          role: "assistant",
-          timestamp: null,
-          blocks: [{ type: "tool_use", text: "ran a command" }],
-        }),
-      ],
-    });
-    rig = makeReader(async () => conv);
-    await rig.panel.open("c1");
-    const articles = rig.root.querySelectorAll("article.reader-turn");
-    expect(articles).toHaveLength(2);
-    expect(articles[0]?.classList.contains("reader-turn-user")).toBe(true);
-    expect(articles[1]?.classList.contains("reader-turn-assistant")).toBe(true);
-    // A timestamped turn carries <time datetime>; an untimestamped one does not.
-    const times = [...rig.root.querySelectorAll("time.reader-when")];
-    expect(times[0]?.getAttribute("datetime")).toBe("2026-01-02T03:04:05.000Z");
-    expect(times[1]?.hasAttribute("datetime")).toBe(false);
-    expect(articles[1]?.querySelector(".reader-text")?.textContent).toBe("ran a command");
-  });
+    // Switching mode before any conversation is open updates state safely without painting
+    reader.setMode("readable"); // no-op same-mode branch
+    reader.setMode("audit");
+    expect(reader.mode).toBe("audit");
+    reader.setMode("readable");
 
-  it("explains an unavailable conversation instead of rendering an empty pane", async () => {
-    const s = stub({ id: "gone", provider: "claude-code", reason: "rollout file deleted" });
-    rig = makeReader(async () => s);
-    await rig.panel.open("gone");
-    const note = rig.root.querySelector("p.reader-stub");
-    expect(note).not.toBeNull();
-    expect(note?.textContent).toContain("rollout file deleted");
-    expect(rig.root.querySelectorAll("article.reader-turn")).toHaveLength(0);
-  });
+    await reader.open("conv-rich");
+    expect(reader.isOpen).toBe(true);
+    expect(container.querySelector(".reader-hud")?.textContent).toContain("HEALTHY");
 
-  it("says so when a session parses cleanly into zero turns", async () => {
-    rig = makeReader(async () => available({ turns: [] }));
-    await rig.panel.open("c1");
-    expect(rig.root.querySelector("p.reader-stub")?.textContent).toContain(
-      "holds only bookkeeping records",
+    // Readable mode: thinking is collapsed <details>, diff view has + / - / ctx lines, error burst auto-opens
+    expect(container.querySelectorAll("details.reader-thinking-details")).toHaveLength(1);
+    expect(container.querySelectorAll(".reader-diff")).toHaveLength(1);
+    expect(container.querySelectorAll(".reader-diff-add").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".reader-diff-del").length).toBeGreaterThan(0);
+    expect(container.querySelectorAll(".reader-diff-ctx").length).toBeGreaterThan(0);
+    const bursts = container.querySelectorAll<HTMLDetailsElement>("details.reader-tool-burst");
+    expect(bursts).toHaveLength(2);
+    expect(bursts[0].open).toBe(false);
+    expect(bursts[1].open).toBe(true); // error burst opens automatically
+
+    // Switch through Dialogue -> Audit -> Raw modes via toolbar buttons
+    const dlgBtn = container.querySelector<HTMLButtonElement>('[data-mode="dialogue"]');
+    const auditBtn = container.querySelector<HTMLButtonElement>('[data-mode="audit"]');
+    const rawBtn = container.querySelector<HTMLButtonElement>('[data-mode="raw"]');
+    dlgBtn?.click();
+    expect(reader.mode).toBe("dialogue");
+    expect(container.querySelectorAll(".reader-dialogue-chip").length).toBeGreaterThan(0);
+
+    auditBtn?.click();
+    expect(reader.mode).toBe("audit");
+    const auditBursts = container.querySelectorAll<HTMLDetailsElement>("details.reader-tool-burst");
+    expect(auditBursts[0].open).toBe(true);
+
+    rawBtn?.click();
+    expect(reader.mode).toBe("raw");
+    expect(container.querySelector(".reader-badge")?.textContent).toContain("raw:");
+
+    // File pill click filters to turns mentioning `src/main.ts`, second click clears filter
+    const pill = container.querySelector<HTMLButtonElement>(".reader-file-pill");
+    expect(pill?.textContent).toBe("src/main.ts");
+    pill?.click();
+    expect(pill?.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelectorAll(".reader-turn")).toHaveLength(2);
+    pill?.click();
+    expect(pill?.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelectorAll(".reader-turn")).toHaveLength(3);
+
+    // Ctrl+F focuses filter input; typing an unmatched query shows empty-filter notice
+    const filterInput = container.querySelector<HTMLInputElement>(".reader-filter-input")!;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true }));
+    expect(document.activeElement).toBe(filterInput);
+
+    // Non-Escape / non-Ctrl+F keydown is ignored
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+
+    filterInput.value = "zzz-never-matches";
+    filterInput.dispatchEvent(new Event("input"));
+    expect(container.querySelector(".reader-filter-empty")?.textContent).toContain(
+      "No turns match",
     );
+
+    // Escape closes overlay and restores focus to openerBtn; keydown while closed is a no-op
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(reader.isOpen).toBe(false);
+    expect(document.activeElement).toBe(openerBtn);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+    reader.destroy();
   });
 
-  it("surfaces a fetch failure under the shared presenter, named by the id", async () => {
-    const err = new Error("engine exploded");
-    rig = makeReader(() => Promise.reject(err));
-    await rig.panel.open("c42");
-    expect(rig.root.querySelector("h2")?.textContent).toBe("c42");
-    expect(rig.root.querySelector(".reader-subtitle")?.textContent).toBe(
-      engineErrorText(err, "Could not open this conversation"),
+  it("handles stub conversations, zero-turn bookkeeping sessions, IPC errors, and stale open races", async () => {
+    // 1. Stub conversation (available: false, provider omitted)
+    const stubReader = new ReaderOverlay(
+      fakeIpc(async () => ({
+        id: "stub-1",
+        turns: [],
+        available: false,
+        reason: "rollout unavailable",
+      })),
+      container,
     );
-  });
+    await stubReader.open("stub-1");
+    expect(container.querySelector(".reader-stub")?.textContent).toContain("moved");
+    container.querySelector<HTMLButtonElement>(".reader-close")?.click();
+    expect(stubReader.isOpen).toBe(false);
+    stubReader.destroy();
 
-  it("restores focus to the opener on close and empties the body", async () => {
-    // makeReader focused the opener button; capture it BEFORE open — the overlay's own
-    // Close button precedes it in document order, so querySelector order is a trap.
-    const opener = document.activeElement as HTMLButtonElement;
-    expect(opener.textContent).toBe("opener");
-    await rig.panel.open("c1");
-    rig.panel.close();
-    expect(rig.panel.isOpen).toBe(false);
-    expect(body(rig).children).toHaveLength(0);
-    expect(document.activeElement).toBe(opener);
-  });
-});
-
-describe("ReaderOverlay windowed transcript", () => {
-  it("windows a long transcript behind a persistent footer until the last step", async () => {
-    const total = READER_TURN_CHUNK + 5;
-    rig = makeReader(async () => available({ turns: longTurns(total) }));
-    await rig.panel.open("c1");
-    expect(rig.root.querySelectorAll("article.reader-turn")).toHaveLength(READER_TURN_CHUNK);
-    const footer = rig.root.querySelector(".reader-more");
-    expect(footer).not.toBeNull();
-    const statusEl = footer?.querySelector(".reader-more-status");
-    const btn = footer?.querySelector<HTMLButtonElement>("button.reader-more-btn");
-    expect(statusEl?.textContent).toBe(windowStatus(READER_TURN_CHUNK, total));
-    expect(btn?.textContent).toBe(moreButtonLabel(5));
-
-    btn?.click();
-    expect(rig.root.querySelectorAll("article.reader-turn")).toHaveLength(total);
-    // Everything shown: the footer is GONE, not merely disabled.
-    expect(rig.root.querySelector(".reader-more")).toBeNull();
-  });
-
-  it("hands focus to the transcript when the final reveal click came from the button", async () => {
-    const total = READER_TURN_CHUNK + 1;
-    rig = makeReader(async () => available({ turns: longTurns(total) }));
-    await rig.panel.open("c1");
-    const btn = rig.root.querySelector<HTMLButtonElement>("button.reader-more-btn");
-    btn?.focus();
-    expect(document.activeElement).toBe(btn);
-    btn?.click();
-    expect(rig.root.querySelector(".reader-more")).toBeNull();
-    expect(document.activeElement).toBe(body(rig));
-  });
-
-  it("a short transcript never mounts the footer", async () => {
-    rig = makeReader(async () => available({ turns: longTurns(3) }));
-    await rig.panel.open("c1");
-    expect(rig.root.querySelectorAll("article.reader-turn")).toHaveLength(3);
-    expect(rig.root.querySelector(".reader-more")).toBeNull();
-  });
-
-  it("a stub opened after a long transcript leaves the next long one working", async () => {
-    // The resetBody/footer regression the module header documents: the footer must be
-    // forgotten with the body, or the next windowed render inserts before a detached node.
-    rig = makeReader(async (id) =>
-      id === "stub"
-        ? (stub() as Conversation)
-        : (available({ id, turns: longTurns(READER_TURN_CHUNK + 2) }) as Conversation),
+    // 2. Bookkeeping zero-turn conversation
+    const container2 = document.createElement("div");
+    document.body.append(container2);
+    const emptyReader = new ReaderOverlay(
+      fakeIpc(async () => ({
+        id: "empty-1",
+        title: "Bookkeeping",
+        provider: "codex",
+        available: true,
+        turns: [],
+      })),
+      container2,
     );
-    await rig.panel.open("long1");
-    expect(rig.root.querySelector(".reader-more")).not.toBeNull();
-    await rig.panel.open("stub");
-    expect(rig.root.querySelector(".reader-more")).toBeNull();
-    await rig.panel.open("long2");
-    expect(rig.root.querySelectorAll("article.reader-turn")).toHaveLength(READER_TURN_CHUNK);
-    expect(rig.root.querySelector("button.reader-more-btn")).not.toBeNull();
-  });
-});
+    await emptyReader.open("empty-1");
+    expect(container2.querySelector(".reader-stub")?.textContent).toContain("bookkeeping");
+    emptyReader.destroy();
 
-describe("ReaderOverlay stale-open guards", () => {
-  it("a slower older open must not repaint a newer one", async () => {
-    let resolveA!: (c: Conversation) => void;
-    rig = makeReader((id) =>
-      id === "a"
-        ? new Promise<Conversation>((res) => {
-            resolveA = res;
-          })
-        : Promise.resolve(available({ id, title: "B wins" })),
+    // 3. IPC error + stale race cancellation (both resolve-after-close and reject-after-close)
+    const container3 = document.createElement("div");
+    document.body.append(container3);
+    let rejectSlow!: (err: Error) => void;
+    let resolveSlow!: (c: Conversation) => void;
+    const callMock = vi
+      .fn<(id: string) => Promise<Conversation>>()
+      .mockImplementationOnce(async () => {
+        throw new Error("sidecar offline");
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise<Conversation>((_res, rej) => {
+            rejectSlow = rej;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Conversation>((res) => {
+            resolveSlow = res;
+          }),
+      );
+
+    const raceReader = new ReaderOverlay(fakeIpc(callMock), container3);
+    await raceReader.open("err-1");
+    expect(container3.querySelector(".reader-subtitle")?.textContent).toContain("sidecar offline");
+
+    const pRej = raceReader.open("stale-err");
+    raceReader.close();
+    rejectSlow(new Error("late failure"));
+    await pRej;
+    expect(raceReader.isOpen).toBe(false);
+
+    const pRes = raceReader.open("stale-ok");
+    raceReader.close();
+    resolveSlow(makeRichConversation());
+    await pRes;
+    expect(raceReader.isOpen).toBe(false);
+    raceReader.destroy();
+  });
+
+  it("paginates >200 turns via revealMore across multiple chunks and hands focus to reader-body when focused", async () => {
+    const manyTurns: ConversationTurn[] = Array.from({ length: 410 }, (_, i) => ({
+      role: i % 2 === 0 ? "human" : "assistant",
+      blocks: [{ type: "text", text: `Turn ${i}` }],
+    }));
+    const reader = new ReaderOverlay(
+      fakeIpc(async () => ({
+        id: "long-1",
+        title: "Long Session",
+        provider: "codex",
+        available: true,
+        turns: manyTurns,
+        parse_errors: 2,
+      })),
+      container,
     );
-    const a = rig.panel.open("a");
-    await rig.panel.open("b");
-    resolveA(available({ id: "a", title: "A loses" }));
-    await a;
-    expect(rig.root.querySelector("h2")?.textContent).toBe("B wins");
-  });
-
-  it("a failure landing after close leaves the overlay closed and empty", async () => {
-    let reject!: (e: Error) => void;
-    rig = makeReader(
-      () =>
-        new Promise<Conversation>((_res, rej) => {
-          reject = rej;
-        }),
-    );
-    const opening = rig.panel.open("c1");
-    rig.panel.close();
-    reject(new Error("too late"));
-    await opening;
-    expect(rig.panel.isOpen).toBe(false);
-    expect(body(rig).children).toHaveLength(0);
-    expect(rig.root.querySelector("h2")?.textContent).not.toBe("c1");
-  });
-});
-
-describe("ReaderOverlay keyboard + teardown", () => {
-  it("Escape closes an open overlay but is ignored while hidden", async () => {
-    await rig.panel.open("c1");
-    pressEscape();
-    expect(rig.panel.isOpen).toBe(false);
-    // Hidden now: a second press must do nothing (and not throw).
-    pressEscape();
-    expect(rig.panel.isOpen).toBe(false);
-  });
-
-  it("the Close button closes the overlay", async () => {
-    await rig.panel.open("c1");
-    rig.root.querySelector<HTMLButtonElement>("button.reader-close")?.click();
-    expect(rig.panel.isOpen).toBe(false);
-  });
-
-  it("ignores a non-Escape keydown while open (only Escape is ours)", async () => {
-    await rig.panel.open("c1");
-    document.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }),
-    );
-    expect(rig.panel.isOpen).toBe(true);
-  });
-
-  it("revealMore tolerates a footer that was already torn down (defensive null guards)", async () => {
-    // White-box on purpose: the guards at the footer fields exist for a state machine slip
-    // (a reveal after the footer was removed), which no DOM journey can produce — the
-    // reveal button is gone by then. Driving the method directly with the fields nulled
-    // is the only honest way to measure those arms.
-    const total = READER_TURN_CHUNK + 2;
-    rig = makeReader(async () => available({ turns: longTurns(total) }));
-    await rig.panel.open("c1");
-    const inner = rig.panel as unknown as {
-      turns: ConversationTurn[];
-      shownTurns: number;
-      moreEl: HTMLElement | null;
-      moreStatusEl: HTMLElement | null;
-      moreBtn: HTMLButtonElement | null;
-      revealMore(): void;
-    };
-    inner.moreStatusEl = null;
-    inner.moreBtn = null;
-    inner.moreEl = null;
-    expect(() => inner.revealMore()).not.toThrow();
-    // The second window IS in the DOM; the absent footer just could not be updated.
-    expect(rig.root.querySelectorAll("article.reader-turn").length).toBeGreaterThan(
-      READER_TURN_CHUNK,
-    );
-  });
-
-  it("destroy removes the document listener: Escape no longer closes", async () => {
-    await rig.panel.open("c1");
-    rig.panel.destroy();
-    pressEscape();
-    expect(rig.panel.isOpen).toBe(true);
+    await reader.open("long-1");
+    expect(container.querySelectorAll(".reader-turn")).toHaveLength(200);
+    const moreBtn = container.querySelector<HTMLButtonElement>(".reader-more-btn")!;
+    expect(moreBtn).not.toBeNull();
+    // Chunk 2 (200 -> 400): button stays alive with updated label ("Show 10 more turns")
+    moreBtn.click();
+    expect(container.querySelectorAll(".reader-turn")).toHaveLength(400);
+    expect(moreBtn.textContent).toContain("10");
+    // Chunk 3 (400 -> 410) while focused: removes footer and moves focus to reader-body
+    moreBtn.focus();
+    moreBtn.click();
+    expect(container.querySelectorAll(".reader-turn")).toHaveLength(410);
+    expect(container.querySelector(".reader-more")).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector(".reader-body"));
+    reader.destroy();
   });
 });

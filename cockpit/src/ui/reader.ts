@@ -1,32 +1,32 @@
 /**
- * The transcript reader: a full-width overlay that shows one conversation, plainly.
+ * The transcript reader: a full-width overlay that shows one conversation, with:
+ *   - CSM 4-mode switch (`Readable` | `Dialogue` | `Audit` | `Raw`),
+ *   - collapsible paired tool-call/result burst cards,
+ *   - unified `+/-` file-edit diff blocks,
+ *   - clickable touched-file filter pills & `Ctrl+F` step filter,
+ *   - deterministic forensics & cost HUD badge,
+ *   - append-only progressive windowing (`READER_TURN_CHUNK`).
  *
- * WHY IT EXISTS. `conversation.get` has been implemented on both sides of the wire — engine
- * handler, DTO, `real.ts` binding, `mock.ts` fixture — and NOTHING ever called it. The app
- * could find a conversation and not read it, which is the one thing a session browser is
- * for. This is the sixth "built but never wired" surface found in this codebase, and the
- * pattern behind all six is the same: per-surface work with no test crossing the seam
- * BETWEEN surfaces, so every piece was individually green and the journey did not exist.
- *
- * WHY AN OVERLAY, not the detail pane. The detail pane is a 300px column; a transcript needs
- * width to be readable and the owner's chosen layout keeps the list and graph permanently on
- * screen, so replacing either is not available. An overlay is the only surface that gives
- * full width without taking a layout decision that has not been made.
- *
- * Content is written with `textContent` throughout — never `innerHTML`. Transcript text is
- * arbitrary content from files on disk, including whatever a model or a tool emitted, so it
- * is treated as data at every point.
+ * Every DOM mutation uses `createElement` + `textContent` — zero HTML parsing sinks anywhere.
  */
 
-import type { IpcClient, Conversation, ConversationAvailable, ConversationTurn } from "../ipc";
+import type { Conversation, ConversationAvailable, ConversationTurn, IpcClient } from "../ipc";
 import { engineErrorText } from "./errors";
 import {
   blockClass,
-  blockDisplay,
+  buildTurnRenderUnits,
+  type EditDiffView,
+  extractTouchedFiles,
+  filterTurns,
+  READER_MODE_LABELS,
+  READER_MODES,
+  type ReaderMode,
   readerSubtitle,
   readerTitle,
   roleLabel,
   stubExplanation,
+  summarizeReaderForensics,
+  type TurnRenderUnit,
   turnWhen,
 } from "./readerPresent";
 import { moreButtonLabel, turnWindow, windowStatus } from "./readerWindow";
@@ -35,20 +35,25 @@ export class ReaderOverlay {
   private readonly root: HTMLElement;
   private readonly titleEl: HTMLElement;
   private readonly subtitleEl: HTMLElement;
+  private readonly hudEl: HTMLElement;
+  private readonly toolbarEl: HTMLElement;
+  private readonly filterInput: HTMLInputElement;
+  private readonly filePillsEl: HTMLElement;
   private readonly bodyEl: HTMLElement;
   private readonly closeBtn: HTMLButtonElement;
+  private readonly modeButtons = new Map<ReaderMode, HTMLButtonElement>();
   /** Focus to restore on close, so keyboard users are not dumped at the top of the page. */
   private returnFocusTo: HTMLElement | null = null;
   /** Guards against a slow open being overwritten by, or overwriting, a newer one. */
   private latest = 0;
   private readonly onKeyDown: (e: KeyboardEvent) => void;
-  /** The turns of the open conversation; only the first {@link shownTurns} are in the DOM. */
+  /** Unfiltered turns of the open conversation. */
+  private allTurns: ConversationTurn[] = [];
+  /** Filtered turns currently eligible for windowed display. */
   private turns: ConversationTurn[] = [];
   private shownTurns = 0;
-  /** The reveal footer, kept as a permanent LAST child so appends never move it. */
-  private moreEl: HTMLElement | null = null;
-  private moreStatusEl: HTMLElement | null = null;
-  private moreBtn: HTMLButtonElement | null = null;
+  private currentMode: ReaderMode = "readable";
+  private activeFileFilter = "";
 
   constructor(
     private readonly ipc: IpcClient,
@@ -69,30 +74,71 @@ export class ReaderOverlay {
     this.titleEl.id = "reader-title";
     this.subtitleEl = document.createElement("p");
     this.subtitleEl.className = "reader-subtitle";
-    heading.append(this.titleEl, this.subtitleEl);
+    this.hudEl = document.createElement("p");
+    this.hudEl.className = "reader-hud";
+    this.hudEl.hidden = true;
+    heading.append(this.titleEl, this.subtitleEl, this.hudEl);
 
     this.closeBtn = document.createElement("button");
     this.closeBtn.type = "button";
     this.closeBtn.className = "reader-close";
     this.closeBtn.textContent = "Close";
     this.closeBtn.addEventListener("click", () => this.close());
-
     header.append(heading, this.closeBtn);
+
+    this.toolbarEl = document.createElement("div");
+    this.toolbarEl.className = "reader-toolbar";
+    this.toolbarEl.hidden = true;
+
+    const modeGroup = document.createElement("div");
+    modeGroup.className = "reader-modes";
+    modeGroup.setAttribute("role", "group");
+    modeGroup.setAttribute("aria-label", "Transcript view mode");
+    for (const mode of READER_MODES) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `reader-mode-btn reader-mode-${mode}`;
+      btn.dataset.mode = mode;
+      btn.textContent = READER_MODE_LABELS[mode];
+      btn.setAttribute("aria-pressed", mode === this.currentMode ? "true" : "false");
+      btn.addEventListener("click", () => this.setMode(mode));
+      this.modeButtons.set(mode, btn);
+      modeGroup.append(btn);
+    }
+
+    this.filterInput = document.createElement("input");
+    this.filterInput.type = "search";
+    this.filterInput.className = "reader-filter-input";
+    this.filterInput.placeholder = "Filter steps or files (Ctrl+F)…";
+    this.filterInput.setAttribute("aria-label", "Filter transcript steps");
+    this.filterInput.addEventListener("input", () => {
+      this.activeFileFilter = "";
+      this.syncFilePillSelection();
+      this.rebuildFilteredWindow();
+    });
+
+    this.filePillsEl = document.createElement("div");
+    this.filePillsEl.className = "reader-file-pills";
+
+    this.toolbarEl.append(modeGroup, this.filterInput, this.filePillsEl);
 
     this.bodyEl = document.createElement("div");
     this.bodyEl.className = "reader-body";
-    // Focusable so the transcript itself can be scrolled by keyboard, which a plain
-    // overflow container cannot be (WCAG 2.1.1).
     this.bodyEl.tabIndex = 0;
 
     this.root.setAttribute("aria-labelledby", this.titleEl.id);
-    this.root.append(header, this.bodyEl);
+    this.root.append(header, this.toolbarEl, this.bodyEl);
 
     this.onKeyDown = (e) => {
       if (this.root.hidden) return;
       if (e.key === "Escape") {
         e.preventDefault();
         this.close();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && !this.toolbarEl.hidden) {
+        e.preventDefault();
+        this.filterInput.focus();
       }
     };
     document.addEventListener("keydown", this.onKeyDown);
@@ -103,19 +149,35 @@ export class ReaderOverlay {
     return !this.root.hidden;
   }
 
-  /**
-   * Fetch and show one conversation.
-   *
-   * Opens immediately with a loading state rather than after the round-trip: re-parsing a
-   * rollout reads and parses a whole session file, so a click with no feedback until it
-   * lands reads as a dead button.
-   */
+  /** Active CSM transcript display mode. */
+  get mode(): ReaderMode {
+    return this.currentMode;
+  }
+
+  /** Switch between `readable`, `dialogue`, `audit`, and `raw` modes. */
+  setMode(mode: ReaderMode): void {
+    if (this.currentMode === mode) return;
+    this.currentMode = mode;
+    for (const [m, btn] of this.modeButtons.entries()) {
+      btn.setAttribute("aria-pressed", m === mode ? "true" : "false");
+    }
+    if (this.allTurns.length > 0) {
+      this.rebuildFilteredWindow();
+    }
+  }
+
+  /** Fetch and show one conversation. */
   async open(conversationId: string): Promise<void> {
     const token = ++this.latest;
     this.returnFocusTo = document.activeElement as HTMLElement | null;
     this.root.hidden = false;
     this.titleEl.textContent = "Loading…";
     this.subtitleEl.textContent = "";
+    this.hudEl.hidden = true;
+    this.toolbarEl.hidden = true;
+    this.filterInput.value = "";
+    this.activeFileFilter = "";
+    this.allTurns = [];
     this.resetBody();
     this.closeBtn.focus();
 
@@ -133,10 +195,11 @@ export class ReaderOverlay {
   }
 
   close(): void {
-    // Invalidate any in-flight open, or a slow fetch would repaint a closed overlay and
-    // then reappear when the user next opens one.
     this.latest++;
     this.root.hidden = true;
+    this.hudEl.hidden = true;
+    this.toolbarEl.hidden = true;
+    this.allTurns = [];
     this.resetBody();
     this.returnFocusTo?.focus();
     this.returnFocusTo = null;
@@ -166,8 +229,6 @@ export class ReaderOverlay {
     if (available.turns.length === 0) {
       const note = document.createElement("p");
       note.className = "reader-stub";
-      // A real case: a rollout of pure bookkeeping parses cleanly into zero turns. Saying
-      // so beats an empty pane that is indistinguishable from a failed render.
       note.textContent =
         "This session parsed successfully but contains no messages — it " +
         "holds only bookkeeping records.";
@@ -175,39 +236,73 @@ export class ReaderOverlay {
       this.bodyEl.append(note);
       return;
     }
-    // Windowed, not all at once. Measured over this machine's 13,099 real Claude Code
-    // sessions: the worst case is 2,562 turns / 22,319 blocks / 25.0M characters, which this
-    // method used to build in a single `replaceChildren` — roughly 66,000 elements. See
-    // `readerWindow.ts` for the distribution and for why `VirtualList` is not the tool.
-    this.resetBody();
-    this.turns = available.turns;
-    this.mountMoreFooter();
-    this.revealMore();
-    // First paint only. `revealMore` must NOT touch scrollTop — the user is mid-transcript
-    // when they ask for more, and yanking them back to the top is the same class of defect
-    // as losing their focus.
+
+    const hud = summarizeReaderForensics(available.turns);
+    this.hudEl.textContent = hud.badgeText;
+    this.hudEl.dataset.health = hud.health;
+    this.hudEl.hidden = false;
+
+    this.allTurns = available.turns;
+    this.mountFilePills(extractTouchedFiles(available.turns));
+    this.toolbarEl.hidden = false;
+    this.rebuildFilteredWindow();
     this.bodyEl.scrollTop = 0;
   }
 
-  /**
-   * Empty the transcript AND forget the footer.
-   *
-   * The two must happen together. Clearing `bodyEl` alone leaves `moreEl` pointing at a node
-   * that is no longer a child, and `insertBefore` against a detached anchor throws
-   * `NotFoundError` — so a stub conversation opened after a long one would break the next
-   * long one rather than the one that caused it.
-   */
+  private mountFilePills(files: readonly string[]): void {
+    this.filePillsEl.replaceChildren();
+    for (const filePath of files) {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "reader-file-pill";
+      pill.dataset.file = filePath;
+      pill.textContent = filePath;
+      pill.setAttribute("aria-pressed", "false");
+      pill.addEventListener("click", () => {
+        const next = this.activeFileFilter === filePath ? "" : filePath;
+        this.activeFileFilter = next;
+        this.filterInput.value = next;
+        this.syncFilePillSelection();
+        this.rebuildFilteredWindow();
+      });
+      this.filePillsEl.append(pill);
+    }
+  }
+
+  private syncFilePillSelection(): void {
+    const buttons = this.filePillsEl.querySelectorAll("button");
+    for (const btn of buttons) {
+      const match = this.activeFileFilter !== "" && btn.dataset.file === this.activeFileFilter;
+      btn.setAttribute("aria-pressed", match ? "true" : "false");
+    }
+  }
+
+  private rebuildFilteredWindow(): void {
+    this.resetBody();
+    const matched = filterTurns(this.allTurns, this.filterInput.value);
+    if (matched.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "reader-stub reader-filter-empty";
+      empty.textContent = "No turns match the active filter.";
+      this.bodyEl.append(empty);
+      return;
+    }
+    this.turns = matched;
+    const footer = this.mountMoreFooter();
+    this.revealMore(footer);
+  }
+
   private resetBody(): void {
     this.bodyEl.replaceChildren();
     this.turns = [];
     this.shownTurns = 0;
-    this.moreEl = null;
-    this.moreStatusEl = null;
-    this.moreBtn = null;
   }
 
-  /** The reveal control, mounted once and never rebuilt, so appending cannot move it. */
-  private mountMoreFooter(): void {
+  private mountMoreFooter(): {
+    foot: HTMLElement;
+    status: HTMLElement;
+    btn: HTMLButtonElement;
+  } {
     const foot = document.createElement("div");
     foot.className = "reader-more";
     const status = document.createElement("p");
@@ -215,48 +310,35 @@ export class ReaderOverlay {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "reader-more-btn";
-    btn.addEventListener("click", () => this.revealMore());
+    const footer = { foot, status, btn };
+    btn.addEventListener("click", () => this.revealMore(footer));
     foot.append(status, btn);
     this.bodyEl.append(foot);
-    this.moreEl = foot;
-    this.moreStatusEl = status;
-    this.moreBtn = btn;
+    return footer;
   }
 
-  /**
-   * Add the next window of turns.
-   *
-   * APPEND-ONLY, and that is the whole safety argument. `VirtualList.paint()` rebuilds its
-   * window with `sizer.replaceChildren()`, which detaches whatever held focus and drops the
-   * user at `<body>` — measured at 38 of 1,000 rows reachable by Tab, and the reason
-   * `tools/probe_keyboard_reach.mjs` exists. Nothing here rebuilds an existing node: new
-   * turns are inserted BEFORE a footer that is mounted once, so focus and scroll position
-   * are untouched by construction rather than restored afterwards.
-   */
-  private revealMore(): void {
+  private revealMore(footer: {
+    foot: HTMLElement;
+    status: HTMLElement;
+    btn: HTMLButtonElement;
+  }): void {
     const win = turnWindow(this.turns.length, this.shownTurns);
     const fragment = document.createDocumentFragment();
-    for (let i = win.from; i < win.end; i++) fragment.append(this.renderTurn(this.turns[i]));
-    this.bodyEl.insertBefore(fragment, this.moreEl);
+    for (let i = win.from; i < win.end; i++) {
+      fragment.append(this.renderTurn(this.turns[i]));
+    }
+    this.bodyEl.insertBefore(fragment, footer.foot);
     this.shownTurns = win.end;
 
     const label = moreButtonLabel(win.remaining);
-    if (this.moreStatusEl !== null) {
-      this.moreStatusEl.textContent = windowStatus(this.shownTurns, this.turns.length);
-    }
+    footer.status.textContent = windowStatus(this.shownTurns, this.turns.length);
     if (label === null) {
-      // Everything is shown. Removing the button would orphan focus at `<body>` if it is
-      // what the user just clicked, so hand focus to the transcript itself — which is
-      // `tabIndex = 0` precisely so it can be scrolled by keyboard.
-      const hadFocus = this.moreBtn !== null && document.activeElement === this.moreBtn;
-      this.moreEl?.remove();
-      this.moreEl = null;
-      this.moreStatusEl = null;
-      this.moreBtn = null;
+      const hadFocus = document.activeElement === footer.btn;
+      footer.foot.remove();
       if (hadFocus) this.bodyEl.focus({ preventScroll: true });
       return;
     }
-    if (this.moreBtn !== null) this.moreBtn.textContent = label;
+    footer.btn.textContent = label;
   }
 
   private renderTurn(turn: ConversationTurn): HTMLElement {
@@ -274,27 +356,91 @@ export class ReaderOverlay {
     if (turn.timestamp) when.dateTime = turn.timestamp;
     meta.append(who, when);
 
-    el.append(
-      meta,
-      ...turn.blocks.map((raw) => {
-        const shown = blockDisplay(raw);
-        const wrap = document.createElement("div");
-        wrap.className = `reader-block reader-block-${blockClass(shown.kind)}`;
-        if (shown.label !== "") {
-          const badge = document.createElement("span");
-          badge.className = "reader-badge";
-          badge.textContent = shown.label;
-          wrap.append(badge);
-        }
-        const body = document.createElement("pre");
-        body.className = "reader-text";
-        // `pre` + textContent: transcripts are whitespace-significant (code, diffs, tool
-        // output) and are never interpreted as markup.
-        body.textContent = shown.body;
-        wrap.append(body);
-        return wrap;
-      }),
-    );
+    const units = buildTurnRenderUnits(turn, this.currentMode);
+    el.append(meta, ...units.map((u) => this.renderUnit(u)));
     return el;
+  }
+
+  private renderUnit(unit: TurnRenderUnit): HTMLElement {
+    if (unit.unitKind === "dialogue_chip") {
+      const chip = document.createElement("div");
+      chip.className = "reader-dialogue-chip";
+      chip.textContent = unit.summary;
+      return chip;
+    }
+
+    if (unit.unitKind === "tool_burst") {
+      const details = document.createElement("details");
+      details.className =
+        unit.errorCount > 0 ? "reader-tool-burst reader-tool-burst-error" : "reader-tool-burst";
+      if (this.currentMode === "audit" || unit.errorCount > 0) {
+        details.open = true;
+      }
+      const summary = document.createElement("summary");
+      summary.className = "reader-tool-burst-summary";
+      summary.textContent = unit.summary;
+      details.append(summary);
+      for (const item of unit.items) {
+        details.append(this.renderSingleBlock(item.display, item.diff, item.isError));
+      }
+      return details;
+    }
+
+    if (unit.display.kind === "thinking" && this.currentMode === "readable") {
+      const details = document.createElement("details");
+      details.className = "reader-thinking-details";
+      const summary = document.createElement("summary");
+      summary.className = "reader-badge";
+      summary.textContent = unit.display.label;
+      const body = document.createElement("pre");
+      body.className = "reader-text";
+      body.textContent = unit.display.body;
+      details.append(summary, body);
+      return details;
+    }
+
+    return this.renderSingleBlock(unit.display, unit.diff, unit.isError);
+  }
+
+  private renderSingleBlock(
+    shown: { kind: string; label: string; body: string },
+    diff: EditDiffView | null,
+    isError: boolean,
+  ): HTMLElement {
+    const wrap = document.createElement("div");
+    const errSuffix = isError ? " reader-block-error" : "";
+    wrap.className = `reader-block reader-block-${blockClass(shown.kind)}${errSuffix}`;
+    if (shown.label !== "") {
+      const badge = document.createElement("span");
+      badge.className = "reader-badge";
+      badge.textContent = shown.label;
+      wrap.append(badge);
+    }
+    if (diff !== null) {
+      wrap.append(this.renderDiffView(diff));
+      return wrap;
+    }
+    const body = document.createElement("pre");
+    body.className = "reader-text";
+    body.textContent = shown.body;
+    wrap.append(body);
+    return wrap;
+  }
+
+  private renderDiffView(diff: EditDiffView): HTMLElement {
+    const box = document.createElement("div");
+    box.className = "reader-diff";
+    const hdr = document.createElement("div");
+    hdr.className = "reader-diff-header";
+    hdr.textContent = `${diff.toolName} · ${diff.path}`;
+    box.append(hdr);
+    for (const line of diff.lines) {
+      const row = document.createElement("pre");
+      row.className = `reader-diff-line reader-diff-${line.kind}`;
+      const prefix = line.kind === "add" ? "+ " : line.kind === "del" ? "- " : "  ";
+      row.textContent = `${prefix}${line.text}`;
+      box.append(row);
+    }
+    return box;
   }
 }
