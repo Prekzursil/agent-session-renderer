@@ -9,7 +9,7 @@
 param(
   # $InstallDir is a MACHINE path -- where the installer puts the app. It is deliberately NOT
   # derived from the script location; the installed app does not live in the checkout.
-  [string]$InstallDir = "$env:LOCALAPPDATA\LLM Anthology",
+  [string]$InstallDir = "$env:LOCALAPPDATA\Agent Session Renderer",
   # $OutPng is a REPO path, so it is derived rather than named, the way
   # cockpit/scripts/stage-engine.ps1:36 derives $repo. The previous default hardcoded
   # ~/.local/opt/ai-sessions-render, which the repo left behind when it moved to
@@ -21,10 +21,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$exe = Join-Path $InstallDir 'LLM Anthology.exe'
+$exe = Join-Path $InstallDir 'Agent Session Renderer.exe'
 $bundledPy = Join-Path $InstallDir 'engine\python.exe'
 
-Get-Process -Name 'LLM Anthology' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name 'Agent Session Renderer' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 
 $proc = Start-Process -FilePath $exe -PassThru

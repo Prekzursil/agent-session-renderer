@@ -9,7 +9,7 @@
 # flag is what makes it work for a WebView2/DirectComposition surface; without it a Tauri
 # window comes back blank or white.
 param(
-  [string]$ProcessName = 'LLM Anthology',
+  [string]$ProcessName = 'Agent Session Renderer',
   [Parameter(Mandatory = $true)][string]$Out
 )
 $ErrorActionPreference = 'Stop'

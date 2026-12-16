@@ -1696,7 +1696,7 @@ export function createMockIpc(
      * de-duplication collapses them to it).
      */
     async appInfo(): Promise<AppInfo> {
-      const dataDir = "C:\\Users\\mock\\AppData\\Local\\LLM Anthology";
+      const dataDir = "C:\\Users\\mock\\AppData\\Local\\Agent Session Renderer";
       return {
         name: "Cockpit",
         version: "mock-0.1.0",

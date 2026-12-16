@@ -78,12 +78,12 @@ function codexStore(over: Partial<DiscoveryFinding> = {}): DiscoveryFinding {
 /**
  * The default index `app_info` resolves. Shape MEASURED by
  * `.scratch/perfect/_probe_cbdialog_locations.ps1` against this machine's real environment
- * (`%LOCALAPPDATA%\LLM Anthology\anthology.sqlite`); the profile name is generic here.
+ * (`%LOCALAPPDATA%\Agent Session Renderer\anthology.sqlite`); the profile name is generic here.
  */
-const DEFAULT_INDEX = "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\anthology.sqlite";
+const DEFAULT_INDEX = "C:\\Users\\me\\AppData\\Local\\Agent Session Renderer\\anthology.sqlite";
 
 function appInfoResult(): AppInfo {
-  const dataDir = "C:\\Users\\me\\AppData\\Local\\LLM Anthology";
+  const dataDir = "C:\\Users\\me\\AppData\\Local\\Agent Session Renderer";
   return {
     name: "Cockpit",
     version: "0.1.1",
@@ -93,7 +93,7 @@ function appInfoResult(): AppInfo {
       index_path: DEFAULT_INDEX,
       logs_dir: `${dataDir}\\logs`,
       cache_dir: `${dataDir}\\cache`,
-      exports_dir: "C:\\Users\\me\\Documents\\LLM Anthology",
+      exports_dir: "C:\\Users\\me\\Documents\\Agent Session Renderer",
       grant_roots: [dataDir],
     },
     locations_error: null,

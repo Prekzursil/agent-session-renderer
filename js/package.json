@@ -1,7 +1,7 @@
 {
-  "name": "llm-anthology",
+  "name": "agent-session-renderer",
   "version": "0.1.1",
-  "description": "Local, offline, faithful renderer for ChatGPT / Claude / Gemini session exports (HTML + Markdown). No network, no egress.",
+  "description": "Agent Session Renderer (asr) \u2014 zero-egress TypeScript/Node renderer and CLI for ChatGPT, Claude, Gemini, and coding-agent session transcripts.",
   "keywords": [
     "chatgpt",
     "claude",
@@ -13,26 +13,34 @@
     "html",
     "offline",
     "privacy",
-    "archive"
+    "archive",
+    "agent-session-renderer",
+    "asr",
+    "session-renderer",
+    "readable-sessions"
   ],
   "license": "MIT",
   "author": "Prekzursil",
-  "homepage": "https://github.com/Prekzursil/llm-anthology",
+  "homepage": "https://github.com/Prekzursil/agent-session-renderer#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Prekzursil/llm-anthology.git",
+    "url": "git+https://github.com/Prekzursil/agent-session-renderer.git",
     "directory": "js"
   },
   "bugs": {
-    "url": "https://github.com/Prekzursil/llm-anthology/issues"
+    "url": "https://github.com/Prekzursil/agent-session-renderer/issues"
   },
   "type": "module",
   "engines": {
     "node": ">=20"
   },
   "bin": {
+    "agent-session-renderer": "./dist/cli.js",
+    "asr": "./dist/cli.js",
     "llm-anthology": "./dist/cli.js",
-    "anth": "./dist/cli.js"
+    "anth": "./dist/cli.js",
+    "ai-sessions-render": "./dist/cli.js",
+    "aisr": "./dist/cli.js"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

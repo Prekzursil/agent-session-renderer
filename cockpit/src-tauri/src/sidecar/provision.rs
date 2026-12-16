@@ -24,7 +24,7 @@
 //! yet): call [`deprovision`] to sweep the grant-root ACEs and the marker; the
 //! interpreter-tree ACEs are additive entries for this app's package SID only and
 //! can be swept with `icacls <python-home> /remove *<sid> /T`, and the profile
-//! itself with `DeleteAppContainerProfile("llm-anthology-cockpit-sidecar")`.
+//! itself with `DeleteAppContainerProfile("agent-session-renderer-cockpit-sidecar")`.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -118,9 +118,11 @@ fn engine_grants(engine: &ResolvedEngine, sid: &str, pythonpath: &str) -> Result
         // The entry itself: traverse + read its top level (packages resolve through
         // it); the engine package beneath it: the whole tree.
         grant_read(sid, &entry.to_string_lossy(), false);
-        let pkg = entry.join("llm_anthology");
-        if pkg.is_dir() {
-            grant_read(sid, &pkg.to_string_lossy(), true);
+        for pkg_name in ["llm_anthology", "agent_session_renderer"] {
+            let pkg = entry.join(pkg_name);
+            if pkg.is_dir() {
+                grant_read(sid, &pkg.to_string_lossy(), true);
+            }
         }
     }
     Ok(())

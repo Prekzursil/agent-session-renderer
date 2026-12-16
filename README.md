@@ -1,8 +1,8 @@
-# LLM Anthology
+# Agent Session Renderer (`asr`)
 
 **An offline archive of record for your AI conversations — six providers in one searchable corpus on your own disk, with agent lineage where it exists. No network. No egress.**
 
-Your conversations with ChatGPT, Claude, Gemini, Codex, Grok and Claude Code are your working history: your decisions, your research trail, your debugging. Today they are scattered across six unrelated vendor formats — some a download you have to remember to keep, some a live store on your disk that quietly holds three copies of the same session — and none of it is greppable. LLM Anthology turns that pile into one archive you own, can search, and can still read in ten years.
+Your conversations with ChatGPT, Claude, Gemini, Codex, Grok and Claude Code are your working history: your decisions, your research trail, your debugging. Today they are scattered across six unrelated vendor formats — some a download you have to remember to keep, some a live store on your disk that quietly holds three copies of the same session — and none of it is greppable. Agent Session Renderer turns that pile into one archive you own, can search, and can still read in ten years.
 
 **Archive first**, and the order is the point: what matters is that the record *exists*, is complete, and outlives the vendor UI. Everything else is built on top of a complete record — including the payoff. Because the corpus is cross-provider, it can show **which session spawned which**, across vendors, as one connected graph. That graph is a consequence of having the whole archive in one place, not the reason for building it.
 
@@ -137,8 +137,8 @@ the one that matches what you want.
 
 ### The desktop app — Windows
 
-This is the product. Download `LLM Anthology_<version>_x64-setup.exe` from the
-[latest release](https://github.com/Prekzursil/llm-anthology/releases/latest) and run
+This is the product. Download `Agent Session Renderer_<version>_x64-setup.exe` from the
+[latest release](https://github.com/Prekzursil/agent-session-renderer/releases/latest) and run
 it.
 
 It is **self-contained**: the installer carries a relocatable CPython
@@ -152,7 +152,7 @@ Two things to know before you click:
 - **Windows only for now.** `bundle.targets` is `["nsis"]` and the bundled interpreter is
   a Windows build. The engine and CLI below are cross-platform; the desktop app is not
   yet.
-  [RELEASING.md](https://github.com/Prekzursil/llm-anthology/blob/main/RELEASING.md)
+  [RELEASING.md](https://github.com/Prekzursil/agent-session-renderer/blob/main/RELEASING.md)
   records what adding macOS/Linux would take.
 - **It is not code-signed.** SmartScreen will warn on download and first run until the
   binary earns reputation. Verify the `.sha256` if that matters to you.
@@ -192,7 +192,7 @@ Requires **Node ≥ 20**.
 ### From source
 
 ```bash
-git clone https://github.com/Prekzursil/llm-anthology
+git clone https://github.com/Prekzursil/agent-session-renderer
 cd llm-anthology
 pip install -e ".[dev]"
 python -m pytest
@@ -302,7 +302,7 @@ The engine gate is a hard **100% line *and* branch** requirement (`--cov-fail-un
 
 ## Lineage
 
-LLM Anthology is the union of two of this author's earlier projects:
+Agent Session Renderer is the union of two of this author's earlier projects:
 
 - **`llm_anthology`** — the Python engine: adapters, IR, renderers, sanitizer, fidelity gate. The repo, the PyPI package, the npm package and the CLI now all say the same thing; the earlier `ai-sessions-render` / `aisr` names are retired.
 - **codex-session-manager** — a C#/.NET WPF app for managing Codex session history. **Retired.** It shared zero code with this stack, so its three unique capabilities — the metadata layer, gated maintenance, and Codex dedup — were re-implemented here against the C# tests as the behavioural spec, rather than merged.

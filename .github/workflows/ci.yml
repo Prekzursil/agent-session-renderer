@@ -136,6 +136,8 @@ jobs:
           TGZ=$(npm pack --silent)
           mkdir -p /tmp/smoke && cd /tmp/smoke && npm init -y >/dev/null
           npm install "$OLDPWD/$TGZ"
+          npx agent-session-renderer demo /tmp/demo-asr.html
+          npx asr --version
           npx llm-anthology demo /tmp/demo.html
       - name: postcondition - the demo page exists and is real HTML
         run: |
@@ -160,7 +162,9 @@ jobs:
         run: |
           python -m venv /tmp/venv
           /tmp/venv/bin/pip install dist/*.whl
-          /tmp/venv/bin/python -c "from llm_anthology.adapters import chatgpt, claude, gemini; from llm_anthology import cli, build, loaders; print('imports ok')"
+          /tmp/venv/bin/python -c "import agent_session_renderer; from llm_anthology.adapters import chatgpt, claude, gemini; from llm_anthology import cli, build, loaders; assert agent_session_renderer.__version__; print('imports ok')"
+          /tmp/venv/bin/agent-session-renderer demo /tmp/demo-asr.html
+          /tmp/venv/bin/asr --version
           /tmp/venv/bin/llm-anthology demo /tmp/demo.html
       - name: postcondition - the demo page exists and is real HTML
         run: |

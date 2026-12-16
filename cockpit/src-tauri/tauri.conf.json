@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LLM Anthology",
-  "mainBinaryName": "LLM Anthology",
+  "productName": "Agent Session Renderer",
+  "mainBinaryName": "Agent Session Renderer",
   "version": "0.1.1",
-  "identifier": "com.llmanthology.cockpit",
+  "identifier": "com.agentsessionrenderer.cockpit",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "LLM Anthology",
+        "title": "Agent Session Renderer",
         "width": 1000,
         "height": 700
       }

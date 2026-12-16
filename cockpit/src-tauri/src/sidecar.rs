@@ -635,7 +635,7 @@ static DIAGNOSTICS: OnceLock<Arc<Diagnostics>> = OnceLock::new();
 /// The process-wide sink, created on first use.
 ///
 /// The crash file is deliberately NOT opened under `cfg(test)`: `cargo test` spawns real
-/// engines, and rotating the developer's REAL `%LOCALAPPDATA%\LLM Anthology\logs` as a side
+/// engines, and rotating the developer's REAL `%LOCALAPPDATA%\Agent Session Renderer\logs` as a side
 /// effect of running the suite is not something a test may do. The file logic is covered
 /// directly against a temp directory instead (`the_crash_file_is_capped_and_keeps_the_first_bytes`,
 /// `a_second_run_rotates_the_crash_file_to_exactly_one_previous_generation`). What is
@@ -1243,7 +1243,7 @@ mod tests {
         // (a) the source echo, (b) the exception message, (c) a bare print.
         let stderr = concat!(
             "Traceback (most recent call last):\n",
-            "  File \"C:\\Users\\tester\\AppData\\Local\\LLM Anthology\\engine\\Lib\\llm_anthology\\adapters\\chatgpt.py\", line 214, in _walk\n",
+            "  File \"C:\\Users\\tester\\AppData\\Local\\Agent Session Renderer\\engine\\Lib\\llm_anthology\\adapters\\chatgpt.py\", line 214, in _walk\n",
             "    raise KeyError(node[\"Amoxicillin and clavulanate 875mg\"])\n",
             "KeyError: 'Amoxicillin and clavulanate 875mg / SYNTHETIC-CANARY-9f3a'\n",
             "patient reported clavulanate side effects on 2026-03-02\n",
@@ -1268,7 +1268,7 @@ mod tests {
         );
         assert!(
             kept.contains(
-                "File \"~\\AppData\\Local\\LLM Anthology\\engine\\Lib\\llm_anthology\\adapters\\chatgpt.py\", line 214, in _walk"
+                "File \"~\\AppData\\Local\\Agent Session Renderer\\engine\\Lib\\llm_anthology\\adapters\\chatgpt.py\", line 214, in _walk"
             ),
             "the frame must survive WITH its home relativized: {kept:?}"
         );
@@ -1569,7 +1569,7 @@ mod tests {
     }
 
     /// The process-wide sink is created once, and under `cfg(test)` it must NOT open a file
-    /// in the developer's real `%LOCALAPPDATA%\LLM Anthology\logs`.
+    /// in the developer's real `%LOCALAPPDATA%\Agent Session Renderer\logs`.
     #[test]
     fn the_process_wide_sink_is_created_once_and_writes_no_file_under_test() {
         assert!(
@@ -1898,7 +1898,7 @@ mod tests {
     // === P0 SECURITY: the bundled engine must not load the user's ambient Python =======
     //
     // MEASURED against the SHIPPED 0.1.0 install at
-    // `%LOCALAPPDATA%\LLM Anthology`, spawning `engine\python.exe` exactly as the app
+    // `%LOCALAPPDATA%\Agent Session Renderer`, spawning `engine\python.exe` exactly as the app
     // does. Bare, the interpreter reported:
     //
     //   sys.path[5] = %APPDATA%\Roaming\Python\Python312\site-packages   <-- USER site
