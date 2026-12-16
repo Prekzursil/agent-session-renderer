@@ -179,6 +179,11 @@ const BINDINGS: Record<string, Binding> = {
     call: () => realIpc.conversationGet("c-1"),
     args: { params: { id: "c-1" } },
   },
+  conversationList: {
+    rpc: "conversation.list",
+    call: () => realIpc.conversationList({ limit: 10, offset: 5, provider: "chatgpt" }),
+    args: { params: { limit: 10, offset: 5, provider: "chatgpt" } },
+  },
 
   // -- time travel + export ---------------------------------------------------------
   graphRollup: {
@@ -329,8 +334,8 @@ describe("real adapter binding table", () => {
     expect(Object.keys(BINDINGS).sort()).toEqual(methodsOf(realIpc));
   });
 
-  it("covers all 30 bindings", () => {
-    expect(Object.keys(BINDINGS)).toHaveLength(30);
+  it("covers all 31 bindings", () => {
+    expect(Object.keys(BINDINGS)).toHaveLength(31);
   });
 
   // -- DECISION G-17 ----------------------------------------------------------------
@@ -369,7 +374,7 @@ describe("every method invokes the command Rust registers", () => {
       await binding.call();
       used.push(invokeMock.mock.calls[0][0]);
     }
-    expect(used).toHaveLength(30);
+    expect(used).toHaveLength(31);
     const unregistered = used.filter((command) => !registered.includes(command));
     expect(unregistered).toEqual([]);
   });
@@ -423,9 +428,9 @@ describe("per-method command name and arguments", () => {
 });
 
 describe("the naming rule, and its two verified exceptions", () => {
-  it("derives 26 of the 30 command names from the RPC method by the rule", () => {
+  it("derives 27 of the 31 command names from the RPC method by the rule", () => {
     const byRule = Object.values(BINDINGS).filter((b) => b.exception === undefined);
-    expect(byRule).toHaveLength(26);
+    expect(byRule).toHaveLength(27);
     for (const binding of byRule) {
       expect(binding.rpc).not.toBeNull();
       // Both halves of `a.b` survive: a rule of "take the tail" would also produce a
@@ -490,8 +495,11 @@ describe("the optional-parameter omissions", () => {
     expect(Object.keys(paramsOf())).toEqual([]);
   });
 
-  it("defaults graphRoots and metadataSearch to an EMPTY params object", async () => {
+  it("defaults graphRoots, conversationList and metadataSearch to an EMPTY params object", async () => {
     await realIpc.graphRoots();
+    expect(paramsOf()).toEqual({});
+    invokeMock.mockClear();
+    await realIpc.conversationList();
     expect(paramsOf()).toEqual({});
     invokeMock.mockClear();
     await realIpc.metadataSearch();

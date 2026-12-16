@@ -1,8 +1,10 @@
 # Releasing
 
-This product has never been released. There is no version tag on this repository — all 52
-existing tags are `rescue/*` — and no GitHub Release. This document is the runbook for
-firing the first one and every one after it.
+`v0.1.0` shipped across all three distribution channels (PyPI Trusted Publishing OIDC,
+npm with provenance attestation, and the self-contained Windows NSIS installer attached to
+the GitHub Release), and the in-tree manifests currently sit at `0.1.1` ahead of the `0.2.0`
+cut. This document is the runbook for cutting every release and records the one-time
+registry bootstrap for reference.
 
 `.github/workflows/release.yml` does all three publishes. **You** do the tag and the
 Release; the workflow does the rest.
@@ -300,9 +302,11 @@ MB) and a silent install followed by running `engine\python.exe -m llm_anthology
 from the installed tree.
 
 **Windows only, for now, and on purpose.** `tauri.conf.json` sets `bundle.targets` to
-`["nsis"]`, and `stage-engine.ps1` stages a *Windows* CPython via a PowerShell-only
-script. macOS and Linux are therefore not a matrix line — they need a POSIX port of the
-staging script, `dmg`/`deb`/`appimage` added to `bundle.targets`, and for macOS an Apple
+`["nsis"]`, and `stage-engine.ps1` stages a *Windows* CPython for the NSIS installer, and
+`cockpit/scripts/stage-engine.sh` now provides the POSIX (`uv python install` + `-I`
+self-check) engine-staging companion for Linux (`x86_64`/`aarch64`) and macOS
+(`arm64`/`x86_64`). Enabling macOS and Linux installer matrix legs in `release.yml` still
+requires adding `dmg`/`deb`/`appimage` to `bundle.targets`, and for macOS an Apple
 Developer ID plus notarization credentials, since an unsigned `.dmg` is Gatekeeper-blocked
 on arrival. Shipping a bundle for a platform whose engine cannot be staged would produce
 an installer with no engine in it. The engine and CLI are already cross-platform via PyPI

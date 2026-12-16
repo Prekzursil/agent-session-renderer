@@ -159,6 +159,29 @@ def conversations():
             ),
         ],
     )
+    yield C(
+        "chatgpt provider header",
+        [
+            ir.Turn("human", [ir.Block("text", text="q")]),
+            ir.Turn("assistant", [ir.Block("text", text="a")]),
+        ],
+        provider="chatgpt",
+    )
+    yield C(
+        "custom and blank provider headers",
+        [ir.Turn("assistant", [ir.Block("text", text="custom")])],
+        provider="mistral",
+    )
+    yield C(
+        "blank provider fallback",
+        [ir.Turn("assistant", [ir.Block("text", text="blank")])],
+        provider="",
+    )
+    yield C(
+        "invisible provider fallback",
+        [ir.Turn("assistant", [ir.Block("text", text="zwsp")])],
+        provider="\u200b",
+    )
     yield C("empty", [])
     yield C("no blocks", [ir.Turn("human", []), ir.Turn("assistant", [])])
 

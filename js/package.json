@@ -31,7 +31,8 @@
     "node": ">=20"
   },
   "bin": {
-    "llm-anthology": "dist/cli.js"
+    "llm-anthology": "./dist/cli.js",
+    "anth": "./dist/cli.js"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

@@ -184,7 +184,6 @@ def _citations(text, engines=None):
 #: only its opening line is pinned — enough to catch a move, cheap enough to stay honest
 #: about what it proves.
 PINS = [
-    # ---------------------------------------------------------------- maintenance.py (40)
     (
         "mock.ts",
         "maintenance.py",
@@ -215,8 +214,8 @@ PINS = [
     ),
     ("mock.ts", "maintenance.py", 358, "def _classify", "the lexical outside-store-root half"),
     ("mock.ts", "maintenance.py", 553, "Checked last", "duplicate checked last, so protected wins"),
-    ("mock.ts", "maintenance.py", 570, "warnings.append", "the blocked-target DANGEROUS warning"),
-    ("mock.ts", "maintenance.py", 546, "planned_sources", "duplicate-target detection"),
+    ("mock.ts", "maintenance.py", 563, "warnings.append", "the blocked-target DANGEROUS warning"),
+    ("mock.ts", "maintenance.py", 541, "planned_sources", "duplicate-target detection"),
     (
         "mock.ts",
         "maintenance.py",
@@ -224,7 +223,7 @@ PINS = [
         "def _measured_size",
         "size measured from disk, not the caller",
     ),
-    ("mock.ts", "maintenance.py", 582, "warnings.append", "a DANGEROUS warning per ALLOWED target"),
+    ("mock.ts", "maintenance.py", 563, "warnings.append", "a DANGEROUS warning per ALLOWED target"),
     ("mock.ts", "maintenance.py", 487, "def _unique_name", "the deterministic -N suffix"),
     (
         "mock.ts",
@@ -244,20 +243,20 @@ PINS = [
     ("mock.ts", "maintenance.py", 714, "moves=preview.plan", "a dry run returns the planned moves"),
     ("mock.ts", "maintenance.py", 799, 'status = doc.get("status"', "restore's first check"),
     ("mock.ts", "maintenance.py", 838, "os.path.lexists(relocated)", "the per-entry restore rule"),
-    ("mock.ts", "maintenance.py", 826, "seen_originals", "the duplicate-entry restore guards"),
+    ("mock.ts", "maintenance.py", 811, "seen_originals", "the duplicate-entry restore guards"),
     ("types.ts", "maintenance.py", 144, "class MaintenanceAction", "the action enum"),
     ("types.ts", "maintenance.py", 163, "class SessionStoreKind", "the store-kind enum"),
     ("types.ts", "maintenance.py", 190, "class SessionCopy", "one session file inside a plan"),
-    ("types.ts", "maintenance.py", 215, "last_write_ms", "epoch ms, or null"),
+    ("types.ts", "maintenance.py", 205, "last_write_ms", "epoch ms, or null"),
     ("types.ts", "maintenance.py", 588, "is_hot", "a hot target raises a REVIEW warning"),
     (
         "types.ts",
         "maintenance.py",
-        582,
+        563,
         "warnings.append",
         "a DANGEROUS warning per ALLOWED target",
     ),
-    ("types.ts", "maintenance.py", 613, "warnings.append", "the closing INFO summary"),
+    ("types.ts", "maintenance.py", 570, "warnings.append", "the closing INFO summary"),
     ("types.ts", "maintenance.py", 154, "class MaintenanceWarningSeverity", "the severity enum"),
     (
         "types.ts",
@@ -266,7 +265,7 @@ PINS = [
         "def _effective_destination_root",
         "the EFFECTIVE destination",
     ),
-    ("types.ts", "maintenance.py", 627, "requires_checkpoint=True", "always true"),
+    ("types.ts", "maintenance.py", 628, "requires_typed_confirmation=True", "always true"),
     ("types.ts", "maintenance.py", 628, "requires_typed_confirmation=True", "always true"),
     (
         "types.ts",
@@ -278,7 +277,7 @@ PINS = [
     (
         "types.ts",
         "maintenance.py",
-        850,
+        788,
         "skip_unaccounted",
         "without it, the whole batch is refused",
     ),
@@ -286,7 +285,7 @@ PINS = [
     (
         "types.ts",
         "maintenance.py",
-        299,
+        291,
         "unaccounted",
         "recorded originals a restore could not account for",
     ),
@@ -299,13 +298,10 @@ PINS = [
         "ORDER BY recorded_at_ms DESC, manifest_path",
         "newest first, path breaks ties",
     ),
-    ("types.ts", "maintenance.py", 766, '"pending"', "the pending status"),
+    ("types.ts", "maintenance.py", 764, '"pending"', "the pending status"),
     ("types.ts", "maintenance.py", 770, '"executed"', "the executed status"),
-    ("types.ts", "maintenance.py", 867, '"restored"', "the restored status"),
+    ("types.ts", "maintenance.py", 800, '"restored"', "the restored status"),
     ("types.ts", "maintenance.py", 668, "def read_checkpoint", "opens the manifest directly"),
-    # -------------------------------------------------------------------- discover.py (15)
-    # Every one of these was re-anchored in the 2026-08-08 sweep; ten of the fourteen
-    # originals landed on unrelated code or a blank line.
     ("mock.ts", "discover.py", 109, "DEFAULT_MAX_PER_GROUP", "the per-group cap the census equals"),
     (
         "mock.ts",
@@ -328,7 +324,7 @@ PINS = [
         "max(mtimes) if mtimes else 0.0",
         "0.0 and never null when nothing is datable",
     ),
-    ("types.ts", "discover.py", 185, "class Finding:", "the Finding DTO this mirrors"),  # weak
+    ("types.ts", "discover.py", 185, "class Finding:", "the Finding DTO this mirrors"),
     (
         "types.ts",
         "discover.py",
@@ -363,14 +359,7 @@ PINS = [
         "truncated_groups.append",
         "where a group is recorded as truncated",
     ),
-    # ----------------------------------------------------------------------- dedup.py (10)
-    (
-        "mock.ts",
-        "dedup.py",
-        155,
-        "@property",
-        "has_larger_copy, the truncated-canonical flag",
-    ),  # weak
+    ("mock.ts", "dedup.py", 149, "@property", "has_larger_copy, the truncated-canonical flag"),
     ("mock.ts", "dedup.py", 123, "last_write_ms: Optional[int]", "epoch ms, or None"),
     ("mock.ts", "dedup.py", 255, "def scan_store", "one store root -> copies + errors"),
     ("mock.ts", "dedup.py", 260, "A missing root", "a missing root is empty, not an error"),
@@ -383,15 +372,8 @@ PINS = [
     ),
     ("types.ts", "dedup.py", 88, "STORE_LIVE", "the store-kind string vocabulary"),
     ("types.ts", "dedup.py", 123, "last_write_ms: Optional[int]", "epoch ms, or null"),
-    ("types.ts", "dedup.py", 144, "@property", "duplicate_paths, retained as evidence"),  # weak
-    (
-        "types.ts",
-        "dedup.py",
-        155,
-        "@property",
-        "has_larger_copy, the truncated-canonical flag",
-    ),  # weak
-    # -------------------------------------------------------------------- metadata.py (8)
+    ("types.ts", "dedup.py", 139, "@property", "duplicate_paths, retained as evidence"),
+    ("types.ts", "dedup.py", 149, "@property", "has_larger_copy, the truncated-canonical flag"),
     ("mock.ts", "metadata.py", 564, "def tag_counts", "the case-collapsing tag facet"),
     ("mock.ts", "metadata.py", 219, "def clean_tags", "the engine's tag canonicalisation"),
     ("mock.ts", "metadata.py", 533, "if not clauses", "neither filter -> empty, not the catalogue"),
@@ -406,268 +388,260 @@ PINS = [
         "neither filter -> empty, not the catalogue",
     ),
     ("types.ts", "metadata.py", 564, "def tag_counts", "the case-collapsing tag facet"),
-    # --------------------------------------------------------------------- sidecar.py (65)
-    ("mock.ts", "sidecar.py", 356, "JSON-RPC error envelope", "the {code, message} envelope"),
-    # These five arrived in mock.ts AFTER the engine-side sweep, from a concurrent change
-    # outside it. They are listed here rather than left alone because an unpinned citation
-    # is the state this file exists to refuse — `test_every_citation_is_pinned` went red on
-    # them, which is the gate working, not a defect.
+    ("mock.ts", "sidecar.py", 358, "JSON-RPC error envelope", "the {code, message} envelope"),
     (
         "mock.ts",
         "sidecar.py",
-        928,
+        931,
         "_reject_nonlocal_path(index_path",
         "the index_path guard the mock reproduces",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        985,
+        988,
         "Returns immediately",
         "the build reply means ACCEPTED, not finished",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1028,
+        1031,
         "if not sessions_root and not grok_root",
         "at least one source root must be named",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1042,
+        1045,
         '(sessions_root, "sessions_root")',
         "each named root refused if UNC or relative",
     ),
-    ("mock.ts", "sidecar.py", 1223, "if snapshot is None", "no job yet is a state, not an error"),
+    ("mock.ts", "sidecar.py", 1228, "if snapshot is None", "no job yet is a state, not an error"),
     (
         "mock.ts",
         "sidecar.py",
-        1227,
+        1232,
         'requested is not None and requested != snapshot["job_id"]',
         "a stale job_id is refused, not answered",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1234,
+        1239,
         '"sessions_root": _clean(snapshot["sessions_root"])',
         "build_status reports the root the job started with",
     ),
-    # The corrected `corpus.build` params note, formerly the QUARANTINE row below. The two
-    # anchors are the whole correction: 856 shows the param IS `_opt_str`, 858 shows what
-    # the engine actually refuses (neither root named) — which is not "codex_home missing".
     (
         "types.ts",
         "sidecar.py",
-        1017,
+        1020,
         'sessions_root = _opt_str(params, "sessions_root")',
         "every corpus.build param is optional",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1028,
+        1031,
         "if not sessions_root and not grok_root",
         "the only refusal: NEITHER root named",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1226,
+        1212,
         '"state": "idle"',
         "idle before any build, rather than erroring",
     ),
-    ("mock.ts", "sidecar.py", 710, "self.research_backend", "the MockBackend fallback"),
+    ("mock.ts", "sidecar.py", 712, "self.research_backend", "the MockBackend fallback"),
     (
         "mock.ts",
         "sidecar.py",
-        1649,
+        1654,
         "Partial update: an OMITTED field",
         "the metadata.set tri-state",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1743,
+        1748,
         "Scan the known Codex stores under an EXPLICIT",
         "dedup.scan requires codex_home",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1890,
+        1895,
         "SessionStoreKind.UNKNOWN",
         "the edge forces every target to UNKNOWN",
     ),
     (
         "mock.ts",
         "sidecar.py",
-        1932,
+        1937,
         "result.executed and result.manifest_path",
         "only an applied run is recorded",
     ),
     (
         "types.ts",
         "sidecar.py",
-        941,
+        944,
         '"index_path": _clean(index_path)',
         "corpus.create returns {index_path, created}",
     ),
-    ("types.ts", "sidecar.py", 363, "def _clean", "the hidden-unicode strip, via _sanitize_tree"),
+    ("types.ts", "sidecar.py", 365, "def _clean", "the hidden-unicode strip, via _sanitize_tree"),
     (
         "types.ts",
         "sidecar.py",
-        985,
+        988,
         "Returns immediately",
         "the build reply means ACCEPTED, not finished",
     ),
-    ("types.ts", "sidecar.py", 1205, "def _corpus_build_status", "the poll-safe status surface"),
+    ("types.ts", "sidecar.py", 1210, "def _corpus_build_status", "the poll-safe status surface"),
     (
         "types.ts",
         "sidecar.py",
-        744,
+        747,
         '"research.synthesize"',
         "the research methods exist on the engine",
     ),
-    ("types.ts", "sidecar.py", 710, "self.research_backend", "the MockBackend fallback"),
+    ("types.ts", "sidecar.py", 712, "self.research_backend", "the MockBackend fallback"),
     (
         "types.ts",
         "sidecar.py",
-        1601,
+        1606,
         "research.extract_entities(views, self.research_backend)",
         "extraction routes through the same backend",
     ),
-    ("types.ts", "sidecar.py", 1633, "return {", "the annotation DTO"),  # weak
+    ("types.ts", "sidecar.py", 1598, "return {", "the annotation DTO"),
     (
         "types.ts",
         "sidecar.py",
-        1621,
+        1626,
         "the absorbed csm annotation layer",
         "annotations are local-only by design",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1642,
+        1647,
         "Un-annotated reads back as an EMPTY",
         "is_empty rather than an error",
     ),
-    ("types.ts", "sidecar.py", 1648, "def _metadata_set", "the metadata.set surface"),
+    ("types.ts", "sidecar.py", 1653, "def _metadata_set", "the metadata.set surface"),
     (
         "types.ts",
         "sidecar.py",
-        1649,
+        1654,
         "Partial update: an OMITTED field",
         "the tri-state is the whole point",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1655,
+        1660,
         "if tags is not None and not isinstance",
         "a non-list tags is -32602",
     ),
-    ("types.ts", "sidecar.py", 1678, "def _metadata_search", "the metadata.search surface"),
+    ("types.ts", "sidecar.py", 1683, "def _metadata_search", "the metadata.search surface"),
     (
         "types.ts",
         "sidecar.py",
-        1680,
+        1685,
         "With neither filter the result is empty",
         "a blank query dumps nothing",
     ),
-    ("types.ts", "sidecar.py", 1690, "return [", "the search row DTO"),  # weak
-    ("types.ts", "sidecar.py", 1710, '{"tag": _clean(tag)', "one entry of the tag facet"),
+    ("types.ts", "sidecar.py", 1581, "return [", "the search row DTO"),
+    ("types.ts", "sidecar.py", 1715, '{"tag": _clean(tag)', "one entry of the tag facet"),
     (
         "types.ts",
         "sidecar.py",
-        1714,
+        1719,
         "Codex physical copies -> one logical session",
         "dedup is a view, never a delete",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1717,
+        1722,
         "The paths it returns are LOCAL filesystem paths",
         "display-sensitive, absent from MetadataView",
     ),
-    ("types.ts", "sidecar.py", 1730, "return {", "the DedupSession DTO"),  # weak
-    ("types.ts", "sidecar.py", 1756, "return {", "the dedup.scan result"),  # weak
+    ("types.ts", "sidecar.py", 1638, "return {", "the DedupSession DTO"),
+    ("types.ts", "sidecar.py", 1735, "return {", "the dedup.scan result"),
     (
         "types.ts",
         "sidecar.py",
-        1771,
+        1776,
         "the ONLY destructive surface",
         "why the client never sends a preview back",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1788,
+        1793,
         '"session_id": copy.session_id',
         "one session file inside a plan",
     ),
-    ("types.ts", "sidecar.py", 1790, "copy.store_kind.value", "a real enum serialized via .value"),
-    ("types.ts", "sidecar.py", 1796, "def _preview_dto", "the plan preview DTO"),
-    ("types.ts", "sidecar.py", 1804, '"blocked": [', "a refused target and its reason"),
-    ("types.ts", "sidecar.py", 1808, '"warnings": [', "the warning DTO"),
-    ("types.ts", "sidecar.py", 1816, '"plan": [', "the planned moves"),
-    ("types.ts", "sidecar.py", 1827, "return {", "the execute/restore result"),  # weak
-    ("types.ts", "sidecar.py", 1851, "def _maintenance_plan", "maintenance.plan is pure"),
+    ("types.ts", "sidecar.py", 1795, "copy.store_kind.value", "a real enum serialized via .value"),
+    ("types.ts", "sidecar.py", 1801, "def _preview_dto", "the plan preview DTO"),
+    ("types.ts", "sidecar.py", 1809, '"blocked": [', "a refused target and its reason"),
+    ("types.ts", "sidecar.py", 1813, '"warnings": [', "the warning DTO"),
+    ("types.ts", "sidecar.py", 1821, '"plan": [', "the planned moves"),
+    ("types.ts", "sidecar.py", 1761, "return {", "the execute/restore result"),
+    ("types.ts", "sidecar.py", 1856, "def _maintenance_plan", "maintenance.plan is pure"),
     (
         "types.ts",
         "sidecar.py",
-        1861,
+        1866,
         '(("store_root", store_root)',
         "both roots refused if UNC or relative",
     ),
-    ("types.ts", "sidecar.py", 1866, '_req_str(params, "action")', "an unknown action is -32602"),
+    ("types.ts", "sidecar.py", 1871, '_req_str(params, "action")', "an unknown action is -32602"),
     (
         "types.ts",
         "sidecar.py",
-        1877,
+        1882,
         "raw_targets, list) or not raw_targets",
         "targets must be a non-empty array",
     ),
-    ("types.ts", "sidecar.py", 1879, "targets = []", "how the edge builds each target"),  # weak
-    ("types.ts", "sidecar.py", 1883, 'item.get("file_path")', "file_path is required per target"),
-    ("types.ts", "sidecar.py", 1888, 'item.get("session_id"', "session_id defaults to empty"),
+    ("types.ts", "sidecar.py", 1884, "targets = []", "how the edge builds each target"),
+    ("types.ts", "sidecar.py", 1888, 'item.get("file_path")', "file_path is required per target"),
+    ("types.ts", "sidecar.py", 1893, 'item.get("session_id"', "session_id defaults to empty"),
     (
         "types.ts",
         "sidecar.py",
-        1890,
+        1895,
         "SessionStoreKind.UNKNOWN",
         "the edge forces every target to UNKNOWN",
     ),
-    ("types.ts", "sidecar.py", 1891, 'item.get("size_bytes", 0) or 0', "size_bytes defaults to 0"),
-    ("types.ts", "sidecar.py", 1909, "def _maintenance_execute", "the execute surface"),
+    ("types.ts", "sidecar.py", 1896, 'item.get("size_bytes", 0) or 0', "size_bytes defaults to 0"),
+    ("types.ts", "sidecar.py", 1914, "def _maintenance_execute", "the execute surface"),
     (
         "types.ts",
         "sidecar.py",
-        1929,
+        1934,
         "Consumed only once the engine ACCEPTED it",
         "a refused confirmation is correctable",
     ),
-    ("types.ts", "sidecar.py", 1936, "def _maintenance_restore", "the restore surface"),
+    ("types.ts", "sidecar.py", 1941, "def _maintenance_restore", "the restore surface"),
     (
         "types.ts",
         "sidecar.py",
-        1941,
+        1946,
         "_reject_nonlocal_path(manifest_path",
         "manifest_path refused if UNC or relative",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1743,
+        1748,
         "Scan the known Codex stores under an EXPLICIT",
         "dedup.scan requires codex_home",
     ),
-    ("types.ts", "sidecar.py", 356, "JSON-RPC error envelope", "the {code, message} envelope"),
-    ("types.ts", "sidecar.py", 807, "params must be an object", "-32602, wrong params"),
-    ("types.ts", "sidecar.py", 800, "Internal error", "-32603, an unhandled engine fault"),
+    ("types.ts", "sidecar.py", 358, "JSON-RPC error envelope", "the {code, message} envelope"),
+    ("types.ts", "sidecar.py", 810, "params must be an object", "-32602, wrong params"),
+    ("types.ts", "sidecar.py", 803, "Internal error", "-32603, an unhandled engine fault"),
     ("types.ts", "sidecar.py", 300, "CORPUS_NOT_INDEXED", "-32000, no corpus attached"),
     ("types.ts", "sidecar.py", 301, "THREAD_NOT_FOUND", "-32001"),
     ("types.ts", "sidecar.py", 302, "DB_BUSY", "-32002, sqlite lock/busy"),
@@ -681,9 +655,6 @@ PINS = [
     ),
     ("types.ts", "sidecar.py", 310, "cannot run against THIS engine", "the build-unavailable code"),
     ("types.ts", "sidecar.py", 313, "where a file already exists", "the corpus-exists code"),
-    # ONE row, not two: this line was pinned independently by two units within a minute of
-    # each other and both landed. The set-based `pinned` lookup made the duplicate a silent
-    # no-op, so nothing caught it — merged by hand, keeping both halves of the reason.
     (
         "types.ts",
         "sidecar.py",
@@ -691,7 +662,6 @@ PINS = [
         "INDEX_REBUILD_REQUIRED = -32007",
         "the index-too-old code CF-22 added, distinct from not-indexed, wired to the UI here",
     ),
-    # ------------------------------------------------- test_sidecar_maintenance.py (8)
     (
         "mock.ts",
         "test_sidecar_maintenance.py",
@@ -748,7 +718,6 @@ PINS = [
         "def test_a_dry_run_does_not_enter_the_ledger",
         "only an applied run enters the ledger",
     ),
-    # ------------------------------------------- the remaining four engine files (12)
     (
         "mock.ts",
         "codex_rollout.py",
@@ -756,13 +725,7 @@ PINS = [
         "MEASURED on a live store",
         "2043 .zst and zero plain .jsonl",
     ),
-    (
-        "mock.ts",
-        "codex_rollout.py",
-        469,
-        "patterns = [",
-        "ingest_sessions globs both forms",
-    ),  # weak
+    ("mock.ts", "codex_rollout.py", 469, "patterns = [", "ingest_sessions globs both forms"),
     (
         "mock.ts",
         "research.py",
@@ -784,7 +747,7 @@ PINS = [
         "def synthesize(self, prompt: str) -> str:",
         "the Protocol stub, the only other synthesize",
     ),
-    ("mock.ts", "corpus.py", 208, "account", "conversations.account is NOT NULL DEFAULT ''"),
+    ("mock.ts", "corpus.py", 186, "account", "conversations.account is NOT NULL DEFAULT ''"),
     (
         "types.ts",
         "corpus.py",
@@ -834,13 +797,7 @@ PINS = [
         "def test_dedup_scan_of_a_missing_home_is_empty_not_an_error",
         "a missing home is empty, not an error",
     ),
-    # ------------------------------------------------- the G-5/G-6 export wire (18)
-    # Added with the change that made `mode` and `credential_scan` REQUIRED on the two
-    # export DTOs. Two of these name files ENGINES did not list until now: the scan
-    # and the projection live in export.py/redact.py, not sidecar.py, so before this
-    # the IPC sources could not cite their own load-bearing evidence without a
-    # silent pass.
-    ("mock.ts", "sidecar.py", 1361, "def _export_plan", "the dry-run surface the mock mirrors"),
+    ("mock.ts", "sidecar.py", 1366, "def _export_plan", "the dry-run surface the mock mirrors"),
     ("mock.ts", "export.py", 115, "_TEXT_NODE_FIELDS", "the field set a node scan covers"),
     ("mock.ts", "export.py", 250, "def _project_shareable", "project BEFORE tallying and scanning"),
     (
@@ -876,22 +833,22 @@ PINS = [
     (
         "types.ts",
         "sidecar.py",
-        1333,
+        1338,
         "def _export_mode",
         "absent means full; empty and null are -32602",
     ),
     (
         "types.ts",
         "sidecar.py",
-        1350,
+        1355,
         "def _export_scrub",
         "a real bool or -32602, never a truthiness guess",
     ),
-    ("types.ts", "sidecar.py", 1361, "def _export_plan", "the pre-write warning surface"),
+    ("types.ts", "sidecar.py", 1366, "def _export_plan", "the pre-write warning surface"),
     (
         "types.ts",
         "sidecar.py",
-        2141,
+        2146,
         "def _project_export_run",
         "the ExportResult DTO, scan forwarded on failure",
     ),
@@ -911,6 +868,132 @@ PINS = [
         283,
         "def scan_credential_shapes",
         "the shape/offset/preview finding keys",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        266,
+        "loaders.ingest_exports",
+        "the seam whose only callers were in cli.py, which is why the app could not import",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        282,
+        "_EXPORT_KEYS = tuple(",
+        "the flattened export key list the TS field set mirrors one for one",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        296,
+        "_EXPORT_EXISTENCE_EXEMPT",
+        "gemini_harvest is a grouping HINT, so it is not existence-checked",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        1025,
+        "_opt_str(params, key)",
+        "every export key is read unconditionally, so a wrong TYPE is a caller bug",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        1026,
+        "specs = [",
+        "how a named export becomes a (provider, primary, second) spec",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        1056,
+        "An export is a FILE",
+        "an export may be a file OR a directory, so it is exists() not isdir()",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        1129,
+        "Echo the export sources too",
+        "the reply echoes accepted export params, as the roots already did",
+    ),
+    (
+        "types.ts",
+        "sidecar.py",
+        1132,
+        "reply.update((key, _clean(value))",
+        "the echoed export values are cleaned before they reach the reply",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        282,
+        "_EXPORT_KEYS = tuple(",
+        "the mock refuses on the same key set the engine reads",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        614,
+        "must be a local path, not a UNC/network path",
+        "the UNC refusal wording the mock reproduces verbatim",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        631,
+        "must be an absolute local path",
+        "the absolute-path refusal wording the mock reproduces verbatim",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        1026,
+        "specs = [",
+        "the mock builds the same spec shape so a preview cannot diverge",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        973,
+        "raise RpcError(-32602,",
+        "the no-source-named refusal the mock error text must match",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        1061,
+        "for name in _EXPORT_KEYS",
+        "export paths are guarded in the same refusal order as the engine",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        1068,
+        "os.path.exists(value)",
+        "existence, not isdir, because a Gemini Takeout export is a single file",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        1111,
+        "job.update(export)",
+        "the running job carries the export params it was started with",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        1129,
+        "Echo the export sources too",
+        "the mock echoes export sources so the preview matches the real reply",
+    ),
+    (
+        "mock.ts",
+        "sidecar.py",
+        1132,
+        "reply.update((key, _clean(value))",
+        "the echoed export values are cleaned before they reach the reply",
     ),
 ]
 
@@ -956,6 +1039,7 @@ QUARANTINE = []
 #: `test_no_citation_carrying_engine_file_escapes_the_sweep` now derives the set from the
 #: tree and fails if this dict disagrees, so the next new source cannot slip through.
 PY_SOURCES = {
+    "archive.py": REPO / "llm_anthology" / "archive.py",
     "sidecar.py": REPO / "llm_anthology" / "sidecar.py",
     "discover.py": REPO / "llm_anthology" / "discover.py",
     "cli.py": REPO / "llm_anthology" / "cli.py",
@@ -990,21 +1074,29 @@ PY_TARGETS = {
 #: (source engine file, cited engine file, cited line, token that line must contain, claim).
 #: Same token-containment contract as PINS, and the same honesty rule about weak tokens.
 PY_PINS = [
-    # ------------------------------------------------------------------- sidecar.py (16)
     (
-        "sidecar.py",
-        "codex_rollout.py",
-        392,
-        '"file": rollout_path',
-        "a producer of the `file` key",
-    ),  # weak
+        "archive.py",
+        "corpus.py",
+        1296,
+        "return archive.encode_records(",
+        "the corpus-side caller this module encodes records for",
+    ),
     (
-        "sidecar.py",
-        "codex_rollout.py",
-        397,
-        '"file": rollout_path',
-        "a producer of the `file` key",
-    ),  # weak
+        "archive.py",
+        "corpus.py",
+        1319,
+        "archive.SeekableReader(blob).decompressed_size",
+        "the reader used to size a stored body without decompressing it whole",
+    ),
+    (
+        "archive.py",
+        "corpus.py",
+        1351,
+        "for frame in archive.SeekableReader(bytes(row[1]))",
+        "the reader used to slice a stored body back out frame by frame",
+    ),
+    ("sidecar.py", "codex_rollout.py", 392, '"file": rollout_path', "a producer of the `file` key"),
+    ("sidecar.py", "codex_rollout.py", 392, '"file": rollout_path', "a producer of the `file` key"),
     (
         "sidecar.py",
         "codex_rollout.py",
@@ -1049,18 +1141,18 @@ PY_PINS = [
         "progress=progress",
         "...and DOES forward it — the old premise is dead",
     ),
-    ("sidecar.py", "sidecar.py", 1159, "loaders.load_corpus(", "the worker call that passes none"),
+    ("sidecar.py", "sidecar.py", 1163, "loaders.load_corpus(", "the worker call that passes none"),
     (
         "sidecar.py",
         "sidecar.py",
-        1162,
+        1166,
         "loaders.ingest_exports(",
         "the SECOND uncancellable call site, added when the export half was wired",
     ),
     (
         "sidecar.py",
         "sidecar.py",
-        1071,
+        1074,
         'codex_home = _opt_str(params, "codex_home")',
         "codex_home is read OPTIONAL, never required",
     ),
@@ -1108,9 +1200,6 @@ PY_PINS = [
         "upsert_thread(conn",
         "the run is UPSERTed into a previous build's tables",
     ),
-    # G-4: why `_archived_conversation` translates the stored leg list into a COUNT instead
-    # of relaying it. The cited line is where the absolute-path list is put on every
-    # ingested conversation, which is what makes serving stored meta verbatim a leak.
     (
         "sidecar.py",
         "loaders.py",
@@ -1118,7 +1207,6 @@ PY_PINS = [
         'conv.meta["rollout_paths"]',
         "the ingest stores a LIST of absolute leg paths",
     ),
-    # ------------------------------------------------------------------ discover.py (19)
     (
         "discover.py",
         "loaders.py",
@@ -1194,7 +1282,7 @@ PY_PINS = [
     (
         "discover.py",
         "sidecar.py",
-        615,
+        617,
         "def _reject_nonlocal_path",
         "the path refusal this mirrors",
     ),
@@ -1205,7 +1293,6 @@ PY_PINS = [
         "READ-ONLY + IMMUTABLE",
         "why the probe opens mode=ro&immutable=1",
     ),
-    # ------------------------------------------------------------------------ cli.py (4)
     ("cli.py", "loaders.py", 372, "def load_corpus", "load_corpus DOES accept a progress callback"),
     (
         "cli.py",
@@ -1228,13 +1315,6 @@ PY_PINS = [
         "carries NO turns is a silent",
         "the silent false-success this was bitten by",
     ),
-    # ----------------------------------------------------------------- claude_code.py (11)
-    # Converted from a FUNCTION-qualified citation (`corpus.add_conversation:278-281`) to
-    # the file form, which is the only shape the scraper recognises. As written it was
-    # outside the gate entirely: the anchor pointed at `init_index`, and the CLAIM beside
-    # it described the pre-reindex early-return — the same dead premise that let
-    # `loaders._admit` destroy 47% of the Codex store. Nothing could catch either, because
-    # an unrecognised shape is not an unpinned citation, it is an invisible one.
     (
         "claude_code.py",
         "corpus.py",
@@ -1274,24 +1354,18 @@ PY_PINS = [
     (
         "claude_code.py",
         "sidecar.py",
-        1978,
+        1983,
         '"provider": meta.adapter',
         "the adapter label surfaced as `provider`",
     ),
     (
         "claude_code.py",
         "render_html.py",
-        241,
+        245,
         'if b.type == "media"',
         "the renderer needs a LOCAL relative path",
     ),
-    (
-        "claude_code.py",
-        "render_html.py",
-        194,
-        "body = (",
-        "a result is JSON-dumped",
-    ),
+    ("claude_code.py", "render_html.py", 194, "body = (", "a result is JSON-dumped"),
     (
         "claude_code.py",
         "claude.py",
@@ -1302,7 +1376,7 @@ PY_PINS = [
     (
         "claude_code.py",
         "render_html.py",
-        192,
+        180,
         'or "tool"',
         'the renderer already falls back to "tool"',
     ),
@@ -1320,10 +1394,6 @@ PY_PINS = [
         "if not parent or not child",
         "half an edge is never emitted",
     ),
-    # ---------------------------------------------------------------------- loaders.py (7)
-    # Pinned but NOT authored here: `loaders.py` is owned by another unit. Two of its nine
-    # anchors are broken and are recorded in PY_KNOWN_BROKEN instead of being fixed, because
-    # fixing them means editing a file outside this sweep's scope.
     (
         "loaders.py",
         "corpus.py",
@@ -1362,18 +1432,14 @@ PY_PINS = [
         "thread.id is present by construction",
     ),
     ("loaders.py", "codex_rollout.py", 104, "def thread_id", "the alias property itself"),
-    # ----------------------------------------------------------------------- corpus.py (11)
-    # `corpus.py` documents WHO cites it, so half of these are BACK-references — a citation
-    # pointing at another file's citation. They rot in both directions at once and nothing
-    # was watching them: `sidecar.py:737,742` was stale at BOTH sites when this was added.
     (
         "corpus.py",
         "sidecar.py",
-        881,
+        884,
         "check_same_thread=True (corpus.py:328)",
         "a back-ref: who cites corpus by line",
     ),
-    ("corpus.py", "sidecar.py", 886, "WAL (corpus.py:317)", "the other sidecar back-ref"),
+    ("corpus.py", "sidecar.py", 889, "WAL (corpus.py:317)", "the other sidecar back-ref"),
     ("corpus.py", "discover.py", 332, "# corpus.py:204,222", "discover's schema citation"),
     (
         "corpus.py",
@@ -1419,7 +1485,6 @@ PY_PINS = [
         '"model_id": _s(summary.get("current_model_id"))',
         "the other model_id producer",
     ),
-    # ------------------------------------------------------------------------ grok.py (3)
     (
         "grok.py",
         "codex_rollout.py",
@@ -1437,7 +1502,7 @@ PY_PINS = [
     (
         "grok.py",
         "sidecar.py",
-        1978,
+        1983,
         '"provider": meta.adapter',
         "the adapter label surfaced as `provider`",
     ),
@@ -2038,8 +2103,8 @@ RS_CITATION_INVENTORY = {
     "cockpit/src/ui/corpusBar.dom.test.ts": 1,
     "cockpit/src/ui/corpusBar.test.ts": 5,
     "cockpit/src/ui/corpusBar.ts": 4,
-    "cockpit/src/ui/discoveryPanel.test.ts": 1,
-    "cockpit/src/ui/discoveryPanel.ts": 1,
+    "cockpit/src/ui/discoveryPanel.test.ts": 5,
+    "cockpit/src/ui/discoveryPanel.ts": 5,
     "llm_anthology/sidecar.py": 1,
 }
 

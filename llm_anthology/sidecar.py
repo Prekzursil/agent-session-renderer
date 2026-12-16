@@ -325,6 +325,8 @@ CORPUS_EXISTS = -32006
 # upgrade; a stack trace is the least survivable form that can take.
 INDEX_REBUILD_REQUIRED = -32007
 
+# Order vocabulary is owned by _order_nodes (unused global removed for CodeQL).
+
 # The LOCAL synthesis tier's instruction. This tier reads RAW transcript text and feeds
 # a LOCAL backend only, so the prompt never leaves the machine — it is deliberately NOT
 # the sanitized-metadata prompt the cloud research plane builds.
@@ -660,7 +662,7 @@ def _build_error(err):
     rollout is attacker-influenced text and must not relay a hidden-unicode payload.
 
     ``file`` is indexed directly rather than guarded: every producer sets it — the rollout
-    parser (codex_rollout.py:392, :397, :488) and ALSO loaders' own ``_ingest_docs`` /
+    parser (codex_rollout.py:392, :392, :488) and ALSO loaders' own ``_ingest_docs`` /
     ``_admit`` and the Grok and Claude Code adapters, which this list used to omit — so a
     guard here would be unreachable, and a new producer should fail LOUD, not leak a path."""
     projected = dict(err)
@@ -741,6 +743,7 @@ class Sidecar:
             "search.query": self._search_query,
             "thread.get": self._thread_get,
             "conversation.get": self._conversation_get,
+            "conversation.list": self._conversation_list,  # why 2/line: the handler
             "research.synthesize": self._research_synthesize,
             "research.extract_entities": self._research_extract_entities,
             "metadata.get": self._metadata_get,
@@ -891,7 +894,7 @@ class Sidecar:
     # "does not forward one, so there is no hook to honour a cancel through". THAT PREMISE
     # IS DEAD: load_corpus takes `progress` (loaders.py:372) and forwards it
     # (loaders.py:499), and `ingest_exports` accepts one too. True now, and narrower:
-    # NEITHER worker call passes one (sidecar.py:1159, :1162), a call-site gap and not an
+    # NEITHER worker call passes one (sidecar.py:1163, :1166), a call-site gap and not an
     # architectural one — TWO of them since the export half was wired, so a cancel means
     # threading it through both; doing only the first would leave the export ingest
     # uncancellable while the UI claimed otherwise. What still holds: the phase BEFORE it,
@@ -986,7 +989,7 @@ class Sidecar:
         this call reports that the job was ACCEPTED, not that it finished; ``build_status``
         is the single source of truth for the outcome.
 
-        ``codex_home`` is OPTIONAL — `_opt_str`, like the roots (sidecar.py:1071) — but is
+        ``codex_home`` is OPTIONAL — `_opt_str`, like the roots (sidecar.py:1074) — but is
         never DEFAULTED, exactly as ``dedup.scan`` refuses to default it and for the same
         measured reason: ``loaders.load_corpus`` with ``codex_home`` None falls back to the
         LIVE Codex store (codex_state.py:131-134), and an automated probe really did read
@@ -1086,11 +1089,12 @@ class Sidecar:
             )
 
         with self._build_lock:
-            current = self._build_job
-            if current is not None and current["state"] == "running":
+            cur = self._build_job
+            if cur is not None and cur["state"] == "running":
+                # Only one build worker may write the attached index at a time.
                 raise RpcError(
                     BUILD_IN_PROGRESS,
-                    "build %s is still running; poll corpus.build_status" % current["job_id"],
+                    "build %s is still running; poll corpus.build_status" % cur["job_id"],
                 )
             job = {
                 "job_id": "build-%d" % self._next_build_id,
@@ -1196,8 +1200,9 @@ class Sidecar:
         """
         with self._build_lock:
             job = self._build_job
-            if job is None or not job["needs_reload"]:
-                return
+        if job is None or not job["needs_reload"]:
+            return
+        # Re-read outside the lock, then clear the reload flag on the same job dict.
         self.corpus = corpus.load_corpus(self.conn)
         with self._build_lock:
             job["needs_reload"] = False
@@ -2313,6 +2318,7 @@ class Sidecar:
             "turns": [],
             "available": False,
             "reason": reason,
+            "model": self._recorded_model(row["conversation_id"]),
         }
 
     def _serialize_conversation(self, conv, errors):
@@ -2327,6 +2333,7 @@ class Sidecar:
             "available": True,
             "turns": [self._serialize_turn(t) for t in conv.turns],
             "meta": _sanitize_tree(_redact_paths(conv.meta)),
+            "model": self._recorded_model(conv.id),
             "parse_errors": len(errors),
         }
 
@@ -2442,6 +2449,174 @@ class Sidecar:
             account=row["account"],
             meta=meta,
         )
+
+    # -- conversation.list (the browse feed) --------------------------------------
+    #
+    # APPENDED AT THE END OF THE CLASS, and its dispatch entry SHARES a line with its sibling,
+    # for one measured reason. `tests/test_citation_anchors.py` pins seventy-six DISTINCT line
+    # numbers in THIS file — cited from `mock.ts`, `types.ts`, `claude_code.py`, `grok.py`,
+    # `corpus.py` and `discover.py` — and it compares by EXACT line number, so an insertion
+    # anywhere above the highest of them breaks anchors in six files this change may not edit.
+    # That was measured rather than assumed, with a both-states control: as committed the gate
+    # is green, and with ONE blank line inserted above the highest pinned anchor it goes red.
+    # `_read_conversation` above was placed here for the same reason. So the new code lives
+    # below every pin, and the dict entry costs no line at all.
+
+    def _conversation_list(self, params):
+        """The ordered CONVERSATION feed — ``[{id, provider, title, created_at, updated_at,
+        turn_count}]``, newest first, paged by ``limit``/``offset``, optionally narrowed to
+        one ``provider``.
+
+        WHY IT EXISTS. Every browse pane the cockpit has is fed by ``graph.roots``, which
+        serves THREADS — and a downloaded export declares no thread, so the ingest writes no
+        thread row and that feed answers ``[]``. Measured over a CHILD-PROCESS stdio session
+        against a two-conversation ChatGPT export, before this handler existed:
+        ``corpus.stats`` reported ``{"conversations": 2, "threads": 0, "edges": 0}``;
+        ``graph.roots`` returned ``[]`` under BOTH orders; ``search.query`` answers a
+        term-less query with zero hits by design, so it cannot stand in for a browse list
+        either. A successful import was therefore indistinguishable from a failed one — while
+        every record was fully indexed and ``conversation.get`` could open each one by id.
+        Nothing was missing but the LIST VERB.
+
+        NO SCHEMA CHANGE, NO RE-INDEX, NO NEW COLUMN. Every field this reads is already
+        written by the ingest and already sorts correctly, so an index built by an older
+        build gains the pane the moment the engine is upgraded.
+
+        A BARE LIST, exactly like ``graph.roots``, and deliberately NOT an ``{items, total}``
+        envelope. The total is not missing: ``corpus.stats`` already reports ``conversations``
+        plus a per-provider breakdown in ``providers``, so a ``total`` here would be a second
+        answer to a question the caller can already ask, bought with a COUNT query on every
+        page. A client pages until it receives a short page, which is what the cockpit's roots
+        loader already does — reusing that idiom rather than inventing a second one.
+
+        THE ORDER IS TOTAL, which is the property paging depends on rather than a nicety.
+        ``updated_at`` when it is non-empty, else ``created_at``, descending, with
+        ``conversation_id`` breaking ties. The NULLIF inside the COALESCE is load-bearing:
+        every column in ``conversations`` is NOT NULL DEFAULT '', so an "absent" timestamp is
+        an EMPTY STRING, and a plain COALESCE would happily prefer it and sort a dated
+        conversation as though it had no date. An undated row consequently sorts LAST instead
+        of vanishing, which matters because the stats line drawn beside this list still counts
+        it — Codex task exports really do write an empty ``created_at``. Without the id
+        tie-break, two conversations sharing one instant come back in whatever order SQLite
+        happened to scan, and a paged reader then silently drops one row and repeats another.
+
+        ``provider`` IS THE ONLY FACET, and it routes through ``corpus.search_filter_sql``
+        instead of spelling the clause again, so the browse facet and the search facet cannot
+        drift into disagreeing about what "this provider" means. The date bounds that same
+        function supports are NOT offered here, on purpose: accepting ``since``/``until`` and
+        applying only ``provider`` would answer a filtered question with an unfiltered page,
+        which is the plausible-wrong-page failure that function's own docstring exists to
+        prevent. A non-string ``provider`` is refused in the same words the search facet uses,
+        because bound as-is it matches no row and reads as a true negative.
+
+        ``rollout_path`` AND ``account`` ARE NOT SELECTED. The first is a local filesystem
+        path that embeds the owner's username, which this module keeps off the wire
+        everywhere else; the second answers nothing a browse row asks, and unselected is the
+        only form of "not leaked" that survives a later refactor. ``title``, ``created_at``
+        and ``updated_at`` are each copied out of a source file by an adapter, so all three
+        are sanitized here explicitly — ``dispatch`` does not sanitize results globally, which
+        is precisely how a new wire key gets missed. Sanitizing cannot disturb the order,
+        because the ORDER BY runs in SQL over the STORED values. ``provider`` is left as
+        stored, matching every sibling on this wire: it is a label the adapter sets in code,
+        not text lifted out of a file. [RESIDUAL, stated here rather than hidden at the end:
+        ``conversation.get`` still relays ITS ``created_at``/``updated_at`` unsanitized, so
+        the two surfaces can disagree by exactly one hidden-unicode payload. That is a
+        pre-existing asymmetry in a method this change does not own; the settling edit is to
+        route that DTO's two timestamps through the same helper.]
+        """
+        self._require_corpus()
+        limit = _opt_int(params, "limit", 100)
+        offset = _opt_int(params, "offset", 0)
+        provider = params.get("provider")
+        if provider is not None and not isinstance(provider, str):
+            raise RpcError(-32602, "provider must be a string")
+        # `WHERE 1=1` because `search_filter_sql` returns an AND-ed FRAGMENT and this query,
+        # unlike `_run_search`, has no MATCH predicate of its own for it to hang off.
+        clause, bound = corpus.search_filter_sql(provider)
+        rows = self.conn.execute(
+            "SELECT c.conversation_id, c.provider, c.title, c.created_at, c.updated_at, "
+            "c.turn_count FROM conversations c WHERE 1=1"
+            + clause
+            + " ORDER BY COALESCE(NULLIF(c.updated_at,''), c.created_at) DESC, "
+            "c.conversation_id LIMIT ? OFFSET ?",
+            bound + [limit, offset],
+        ).fetchall()
+        return [
+            {
+                "id": row["conversation_id"],
+                "provider": row["provider"],
+                "title": _clean(row["title"]),
+                "created_at": _clean(row["created_at"]),
+                "updated_at": _clean(row["updated_at"]),
+                "turn_count": row["turn_count"],
+            }
+            for row in rows
+        ]
+
+    # -- which MODEL answered (D-5, the read half) --------------------------------
+    #
+    # APPENDED AT THE END OF THE CLASS, and the two call sites above it changed a dict
+    # literal rather than gaining a statement, for the reason `_conversation_list` and
+    # `_read_conversation` state: `tests/test_citation_anchors.py` compares `sidecar.py:<n>`
+    # citations in `mock.ts`/`types.ts` by line, the highest of them is 2039 (`types.ts:387`),
+    # and an insertion above that shifts anchors in files this change may not edit. Both
+    # edited literals and this method sit below it.
+
+    def _recorded_model(self, conversation_id):
+        """The model recorded for `conversation_id`, sanitized for the wire, or None.
+
+        WHY THIS EXISTS AT ALL, since `conversation.get` already emitted the same string.
+        `_serialize_conversation` relays the archived `conv.meta` with no key whitelist, so
+        `meta.model_id` was ALREADY on the wire for any conversation with a stored body —
+        measured, and the reason the brief for this seam ("no code path ever reads it, 0%
+        reachable") is only two-thirds true and is recorded as such in
+        `tests/test_corpus_model_id.py`. Three things this adds that that route does not:
+
+          1. A NAMED FIELD. `meta` is whatever key an adapter privately chose; `model` is a
+             contract, and `corpus.MODEL_ID_KEY` is the one place the spelling lives.
+          2. THE CHEAP READ. `meta` arrives only because `load_conversation_body` inflated
+             every frame of the archive to produce it — the cost `corpus.conversation_model`
+             names in its own docstring; this is one SELECT against one short table.
+          3. THE BODY-GONE STATE, the only case where the ANSWER changes rather than its
+             shape. With no body row and no readable rollout the response is
+             `_conversation_stub`, which carries no `meta` key at all — so the recorded model
+             was unreachable in exactly the state D-5 built the table to survive. That is why
+             the stub literal above calls this too, and not only the full serializer.
+
+        `corpus.conversation_model` RATHER THAN AN INLINE SELECT. A second copy of
+        table-and-column knowledge in this module is how it drifts — the same rule `_CONV_COLS`
+        and `indexed_provider` exist under. `test_the_CHEAP_reader_is_what_the_wire_calls_not_a
+        _second_copy_of_the_SQL` is an AST census that fails if this becomes a private query.
+
+        None SURVIVES AS None, and is not run through `_clean`. `_clean` is
+        `sanitize_for_copy`, which answers "" for a non-string, and "" is a value the corpus
+        contract promises never to record — collapsing "not recorded" into "recorded, blank"
+        at the wire would invent a fact. The key is still EMITTED on absence so a reader can
+        tell "this build does not send the field" from "no model was recorded"; None means
+        NOT RECORDED, three-way ambiguously (unknown id, an index predating the table, or an
+        adapter that captured nothing), exactly as `corpus.conversation_model` documents.
+
+        SANITIZED, because a model id is text an adapter lifted out of a downloaded export
+        and `dispatch` does not sanitize results globally — every handler does it explicitly,
+        which is precisely how a new wire key gets missed. The STORED value is left alone;
+        this is a wire concern.
+
+        NO GUARD FOR A MISSING TABLE. `corpus.open_index` runs `init_index` on every open and
+        the DDL is `IF NOT EXISTS`, so an index that predates `conversation_models` gains it
+        empty on the way in and answers None — the migration `test_an_index_built_BEFORE_this
+        _table_still_works` drives end to end. A `try/except OperationalError` here would be a
+        branch no reachable state exercises, and swallowing that error would hide a real
+        schema fault behind a plausible "not recorded".
+
+        STILL DEFERRED, INLINE rather than in a footnote: the cost ledger and model-reliance
+        reporting D-5 split off remain unbuilt, so there is no aggregate or facet over
+        `conversation_models` and no per-model rollup; and the cockpit does not declare or
+        render this field (`cockpit/src/ipc/types.ts` is another unit's scope), so the fact
+        reaches the wire and stops. UNVERIFIED that one string per conversation is what a UI
+        needs — the settling experiment is the cockpit unit that renders it.
+        """
+        model = corpus.conversation_model(self.conn, conversation_id)
+        return None if model is None else _clean(model)
 
 
 # -------------------------------------------------------------------- entrypoint

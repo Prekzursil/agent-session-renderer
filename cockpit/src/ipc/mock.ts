@@ -26,6 +26,8 @@ import type {
   BuildParams,
   BuildStatus,
   Conversation,
+  ConversationListParams,
+  ConversationSummary,
   CorpusDiffDto,
   CorpusStats,
   CreateCorpusResult,
@@ -473,7 +475,7 @@ const MOCK_BUILD_POLLS = 3;
  *   * `orch` carries `Rust` and `ipc` carries `rust` — DIFFERENT casings on DIFFERENT
  *     conversations. `metadata.tags` collapses those case-insensitively into ONE facet
  *     entry with count 2, labelled with the lexicographically-first form
- *     (`llm_anthology/metadata.py:564-578`). A panel that grouped by the raw tag string
+ *     (`llm_anthology/metadata.py:564-579`). A panel that grouped by the raw tag string
  *     would show two entries of count 1 here and look correct against any fixture that
  *     conveniently used one casing.
  *   * `ipc` has an EMPTY alias but non-empty tags, so `is_empty` is false for a row with
@@ -506,7 +508,7 @@ const SEED_ANNOTATIONS: Array<[string, { alias: string; tags: string[]; notes: s
  *   2. `has_larger_copy: true` — the canonical LIVE copy is SMALLER than the backup it
  *      demoted (a crash-truncated live rollout). The flag exists because the view would
  *      otherwise silently show the shorter conversation
- *      (`llm_anthology/dedup.py:155-171`); a panel that ignores it hides data the owner has;
+ *      (`llm_anthology/dedup.py:149-164`); a panel that ignores it hides data the owner has;
  *   3. `is_identified: false` with `session_id: ""` — an unidentifiable file, kept as a
  *      path-keyed singleton and never merged;
  *   4. `last_write_ms: null` — `PhysicalCopy.last_write_ms` is `Optional[int]`
@@ -648,7 +650,7 @@ function cleanText(value: string): string {
  * run, preview and design review — the exact invisible-dead-path class `ipc/index.ts`
  * documents. The wire text is reproduced literally: the Rust bridge flattens the envelope
  * with `format!("rpc error (id {id}): {err}")` (`cockpit/src-tauri/src/sidecar.rs:161`) over
- * the sidecar's `{code, message}` (`llm_anthology/sidecar.py:356-360`). The id is a
+ * the sidecar's `{code, message}` (`llm_anthology/sidecar.py:358-362`). The id is a
  * fixed constant; no caller parses it (rpcErrorCode matches on the code, not the id).
  */
 function rpcError(code: number, message: string): Error {
@@ -665,13 +667,24 @@ function rpcError(code: number, message: string): Error {
  * bug reach the engine untested. Note that `C:/store/../evil` passes here exactly as it
  * passes the real edge: parent-traversal is the ENGINE's refusal, not the edge's
  * (`tests/test_sidecar_maintenance.py:109-125`).
+ *
+ * THE TWO TEMPLATES ARE THE ENGINE'S, VERBATIM (`llm_anthology/sidecar.py:614`, `:631`) —
+ * `<label> must be a local path, not a UNC/network path` and `<label> must be an absolute
+ * local path`, and NEITHER appends the offending value. This said `must not be a UNC path:
+ * <value>` and `must be an absolute local path: <value>`, which is a wording divergence of
+ * the same class as the collapsed build roots below: every dev run, preview and design
+ * review read a sentence the engine never emits, and the shipped test matched it with a
+ * PREFIX regex, which structurally cannot see a wrong suffix. Not appending the value is the
+ * engine's deliberate choice, not an omission — a refused path is already in the caller's
+ * hand, and echoing an attacker-influenceable UNC string back into the UI is a surface with
+ * no upside.
  */
 function requireLocalPath(value: string, label: string): void {
   if (value.startsWith("\\\\") || value.startsWith("//")) {
-    throw rpcError(RPC_INVALID_PARAMS, `${label} must not be a UNC path: ${value}`);
+    throw rpcError(RPC_INVALID_PARAMS, `${label} must be a local path, not a UNC/network path`);
   }
   if (!/^[A-Za-z]:[\\/]/.test(value)) {
-    throw rpcError(RPC_INVALID_PARAMS, `${label} must be an absolute local path: ${value}`);
+    throw rpcError(RPC_INVALID_PARAMS, `${label} must be an absolute local path`);
   }
 }
 
@@ -740,7 +753,7 @@ function effectiveRoot(action: string, checkpointRoot: string, destinationRoot: 
   return destinationRoot;
 }
 
-/** The phrase the operator must type (`llm_anthology/maintenance.py:479-485`), e.g.
+/** The phrase the operator must type (`llm_anthology/maintenance.py:479-486`), e.g.
  *  `"DELETE 2 FILES"` / `"ARCHIVE 1 FILE"`. A function of the ALLOWED count, never of what
  *  the caller offered, so a plan that changed changes the phrase too. */
 function confirmationPhrase(action: string, allowedCount: number): string {
@@ -1282,16 +1295,8 @@ function relativizeHome(path: string): string {
   return m ? `~${m.groups?.rest ?? ""}` : path;
 }
 
-/**
- * The credential scan over the graph AS PROJECTED, sorted the way the engine sorts it.
- *
- * EXPORTED for the test that pins the sort itself: the shipped mock forest carries no
- * credential-shaped runs by design (it must scan clean so the UI's clean-scan path is the
- * one a dev run shows), so `exportPlan`/`exportRun` can never produce the two+ findings a
- * comparison through `_sorted_findings`'s four-level tie-break needs. Same extract-for-test
- * pattern as `projectNode` above; pure, and behaviour is unchanged.
- */
-export function scanGraph(nodes: ThreadNode[], graphEdges: SpawnEdge[]): CredentialFinding[] {
+/** The credential scan over the graph AS PROJECTED, sorted the way the engine sorts it. */
+function scanGraph(nodes: ThreadNode[], graphEdges: SpawnEdge[]): CredentialFinding[] {
   const found: CredentialFinding[] = [];
   for (const n of nodes) {
     for (const f of SCANNED_NODE_FIELDS) {
@@ -1329,19 +1334,25 @@ export function createMockIpc(
    * The in-flight/last mock ingest, or null before any `corpusBuild`.
    *
    * `sessionsRoot` is REMEMBERED rather than re-derived because `build_status` reports the
-   * root the job was started with (`llm_anthology/sidecar.py:1234` reads it off the job
+   * root the job was started with (`llm_anthology/sidecar.py:1239` reads it off the job
    * snapshot). A status that invented its own path would let a panel read the ingest source
    * off the poll and show somewhere the build never touched.
    */
   // All three roots are held SEPARATELY rather than collapsed into one field: the engine
   // reports each as itself, and a single `sessionsRoot` is what let a Grok path be echoed
   // as the Codex tree.
+  //
+  // `exports` carries the six downloaded-export paths the same way. The engine stores them on
+  // the job too (`job.update(export)`, `sidecar.py:1111`), so an export-only ingest has a
+  // recorded source rather than three empty roots and nothing else — a status that could name
+  // no source at all would make a running export import indistinguishable from a stray job.
   let buildJob: {
     id: string;
     polls: number;
     sessionsRoot: string;
     grokRoot: string;
     claudeRoot: string;
+    exports: Record<string, string>;
   } | null = null;
 
   // -- annotation / dedup / maintenance state -------------------------------------
@@ -1498,7 +1509,7 @@ export function createMockIpc(
      *
      * The PATH GUARD is reproduced, though, because it is not a filesystem question. The
      * engine rejects a UNC or relative `index_path` before touching the disk
-     * (`_reject_nonlocal_path`, `llm_anthology/sidecar.py:928`), and a mock that accepted
+     * (`_reject_nonlocal_path`, `llm_anthology/sidecar.py:931`), and a mock that accepted
      * `\\host\share\x.db` would let a UI offer a network destination that every dev run
      * blesses and the engine then refuses. The clobber check (`CORPUS_EXISTS`) and the
      * parent-directory check stay absent — those genuinely need a filesystem.
@@ -1510,28 +1521,78 @@ export function createMockIpc(
 
     /**
      * Accept an ingest and hand back a handle. `state` is always `"running"`: the reply
-     * reports that the job was ACCEPTED, not that it finished (`sidecar.py:985-987`).
+     * reports that the job was ACCEPTED, not that it finished (`sidecar.py:988-990`).
      *
      * The PARAMS CHECKS are the engine's, because they need no filesystem. Every source is
-     * opt-in by naming its root and at least one must be named (`sidecar.py:1028-1035`), and
-     * each named root is refused if UNC or relative (`sidecar.py:1042-1052`). What is NOT
-     * reproduced is the engine's `os.path.isdir` on each root — that one is a real disk
-     * question this adapter cannot answer.
+     * opt-in by naming its root and at least one must be named (`sidecar.py:1031-1036`), and
+     * each named root is refused if UNC or relative (`sidecar.py:1045-1052`). What is NOT
+     * reproduced is the engine's `os.path.isdir` on each root, nor the `os.path.exists` on
+     * each export path (`sidecar.py:1068-1070`) — those are real disk questions this adapter
+     * cannot answer.
+     *
+     * THE SIX EXPORT PATHS ARE SOURCES TOO, and this method refused them for a whole
+     * release while the engine accepted them. That is the gap the panel's "this app cannot
+     * import a downloaded export yet" was reporting: not a missing engine feature, a missing
+     * wire contract. Three rules, each MEASURED against the engine in-process rather than
+     * inferred, because all three refusals are -32602 and the code cannot tell them apart:
+     *
+     *   1. Only the four PRIMARY keys count toward at-least-one-source. `specs` is keyed on
+     *      `<provider>_export` (`sidecar.py:1026-1028`), so `{chatgpt_projects}` alone or
+     *      `{gemini_harvest}` alone names NOTHING and is refused with the source text.
+     *   2. ORDER: that refusal precedes the path guard, so a bare second path never reaches
+     *      its own UNC check. A second path needs a primary beside it to be guarded at all.
+     *   3. ALL SIX are path-guarded, second paths included (`sidecar.py:1061-1065`).
+     *      `gemini_harvest` is exempt from the EXISTENCE check and NOT from this one — a UNC
+     *      harvest coerces an outbound SMB/NTLM authentication whether the file exists or not.
      */
     async corpusBuild(params: BuildParams): Promise<BuildHandle> {
       const sessionsRoot = params.sessions_root ?? "";
       const grokRoot = params.grok_root ?? "";
       const claudeRoot = params.claude_root ?? "";
-      if (sessionsRoot === "" && grokRoot === "" && claudeRoot === "") {
+      // In the engine's own refusal order, which is also the order `_EXPORT_KEYS` lists them
+      // in (`sidecar.py:282-284`): each provider's primary, then its second path if it has one.
+      const exportKeys = [
+        "chatgpt_export",
+        "chatgpt_projects",
+        "claude_export",
+        "codex_export",
+        "gemini_export",
+        "gemini_harvest",
+      ] as const;
+      /** The four that are SOURCES. A second path rides one; it is never one itself. */
+      const primaryKeys = [
+        "chatgpt_export",
+        "claude_export",
+        "codex_export",
+        "gemini_export",
+      ] as const;
+      const exports: Record<(typeof exportKeys)[number], string> = {
+        chatgpt_export: params.chatgpt_export ?? "",
+        chatgpt_projects: params.chatgpt_projects ?? "",
+        claude_export: params.claude_export ?? "",
+        codex_export: params.codex_export ?? "",
+        gemini_export: params.gemini_export ?? "",
+        gemini_harvest: params.gemini_harvest ?? "",
+      };
+      const namedPrimary = primaryKeys.some((key) => exports[key] !== "");
+      if (sessionsRoot === "" && grokRoot === "" && claudeRoot === "" && !namedPrimary) {
+        // The engine's sentence, verbatim (`sidecar.py:973-977`). It named only the three
+        // roots here, so a dev run's refusal told the user something the engine does not
+        // believe — and the shipped test matched it with `/name at least one source/`, a
+        // prefix regex that cannot see a truncated tail.
         throw rpcError(
           RPC_INVALID_PARAMS,
-          "name at least one source: sessions_root (Codex), grok_root (Grok Build) " +
-            "and/or claude_root (Claude Code)",
+          "name at least one source: sessions_root (Codex), grok_root (Grok Build), " +
+            "claude_root (Claude Code) and/or a downloaded export (chatgpt_export, " +
+            "claude_export, codex_export, gemini_export)",
         );
       }
       if (sessionsRoot !== "") requireLocalPath(sessionsRoot, "sessions_root");
       if (grokRoot !== "") requireLocalPath(grokRoot, "grok_root");
       if (claudeRoot !== "") requireLocalPath(claudeRoot, "claude_root");
+      for (const key of exportKeys) {
+        if (exports[key] !== "") requireLocalPath(exports[key], key);
+      }
       // Each root is echoed AS ITSELF. This used to collapse all three into
       // `sessions_root` (`sessionsRoot || grokRoot || claudeRoot`) on the reasoning that a
       // Grok-only build "carries no sessions_root at all, so falling through mirrors the
@@ -1547,13 +1608,29 @@ export function createMockIpc(
       // makes the real contract untestable here. The empty string means ABSENT rather
       // than invalid, matching the engine exactly — it falls through to the refusal above
       // instead of being validated.
-      buildJob = { id: "mock-build-1", polls: 0, sessionsRoot, grokRoot, claudeRoot };
+      //
+      // The six export paths are carried on the job for the same reason and echoed
+      // UNCONDITIONALLY below, because that is what the engine does: `reply.update(...)`
+      // (`sidecar.py:1132`) writes every key of the export dict, named or not, so an
+      // export-only handle carries all nine source keys with eight of them empty. That is
+      // deliberate on the engine's side — `sidecar.py:1129-1131` says an echo exists so a
+      // parameter that was accepted and then ignored cannot be invisible, which is precisely
+      // how the whole export half of this surface went missing here.
+      buildJob = {
+        id: "mock-build-1",
+        polls: 0,
+        sessionsRoot,
+        grokRoot,
+        claudeRoot,
+        exports: { ...exports },
+      };
       return {
         job_id: buildJob.id,
         state: "running",
         sessions_root: sessionsRoot,
         grok_root: grokRoot,
         claude_root: claudeRoot,
+        ...exports,
         started_ms: T0,
       };
     },
@@ -1565,10 +1642,10 @@ export function createMockIpc(
      * correct.
      *
      * An UNNAMED poll before any build reads back `idle` rather than erroring, so the UI can
-     * render unconditionally (`llm_anthology/sidecar.py:1226`). A poll that NAMES a `job_id`
+     * render unconditionally (`llm_anthology/sidecar.py:1212`). A poll that NAMES a `job_id`
      * is the opposite case and both engine branches are reproduced: naming a job when none
-     * has started (`sidecar.py:1223-1225`), or naming one that is not the job in flight
-     * (`sidecar.py:1227-1230`), is -32602. The whole point of the optional argument is to let a
+     * has started (`sidecar.py:1228-1231`), or naming one that is not the job in flight
+     * (`sidecar.py:1232-1234`), is -32602. The whole point of the optional argument is to let a
      * client prove it is reading the job it started, which a mock that ignored it would
      * quietly defeat — a stale handle after a restart would read "idle" here and take a param
      * error from the engine.
@@ -1740,6 +1817,40 @@ export function createMockIpc(
       };
     },
 
+    async conversationList(params: ConversationListParams = {}): Promise<ConversationSummary[]> {
+      const limit = params.limit ?? 100;
+      const offset = params.offset ?? 0;
+      if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0) {
+        throw rpcError(RPC_INVALID_PARAMS, "limit must be a non-negative integer");
+      }
+      if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0) {
+        throw rpcError(RPC_INVALID_PARAMS, "offset must be a non-negative integer");
+      }
+      if (params.provider !== undefined && typeof params.provider !== "string") {
+        throw rpcError(RPC_INVALID_PARAMS, "provider must be a string");
+      }
+      const rows: ConversationSummary[] = threads
+        .filter((t) => params.provider === undefined || t.provider === params.provider)
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          provider: t.provider,
+          created_at: isoOf(t.created_at_ms),
+          updated_at: t.updated_at_ms !== undefined ? isoOf(t.updated_at_ms) : "",
+          turn_count: t.turn_count ?? 0,
+        }));
+      rows.sort((a, b) => {
+        const effA = a.updated_at !== "" ? a.updated_at : a.created_at;
+        const effB = b.updated_at !== "" ? b.updated_at : b.created_at;
+        const undatedA = effA === "" ? 1 : 0;
+        const undatedB = effB === "" ? 1 : 0;
+        if (undatedA !== undatedB) return undatedA - undatedB;
+        if (effA !== effB) return effB.localeCompare(effA);
+        return a.id.localeCompare(b.id);
+      });
+      return rows.slice(offset, offset + limit);
+    },
+
     async graphRollup(): Promise<RollupTable> {
       return graph.rollup();
     },
@@ -1761,7 +1872,7 @@ export function createMockIpc(
 
     async exportPlan(_dest?: string, mode: ExportMode = "full"): Promise<ExportPlan> {
       // A dry run over the loaded corpus. No filesystem access, and `_dest` is ignored
-      // exactly as the engine ignores it (`sidecar.py:1361`).
+      // exactly as the engine ignores it (`sidecar.py:1366`).
       //
       // est_bytes IS THE SERIALIZED GRAPH, NOT A CONTENT SUM. This used to add up
       // `char_count` and assert equality with `corpus.stats` bytes — the very quantity the
@@ -1828,7 +1939,7 @@ export function createMockIpc(
 
     // NO `research.*` HERE, DELIBERATELY. A canned non-empty summary would be the worst
     // possible mock: the shipped app returns `""` from `MockBackend` by construction
-    // (`llm_anthology/sidecar.py:710-713`, `research.py:89-98`), so a mock that invented prose
+    // (`llm_anthology/sidecar.py:712-715`, `research.py:89-98`), so a mock that invented prose
     // would make a research panel look FINISHED in every dev run and screenshot while being
     // permanently blank for the user. See the NOT BOUND note in `./types.ts`.
 
@@ -1840,7 +1951,7 @@ export function createMockIpc(
 
     /**
      * PARTIAL update, with the tri-state the engine defines: an OMITTED field is left
-     * unchanged, an explicit `""` / `[]` clears it (`llm_anthology/sidecar.py:1649-1651`).
+     * unchanged, an explicit `""` / `[]` clears it (`llm_anthology/sidecar.py:1654-1656`).
      * Getting this wrong here would make a per-field editor look correct in preview while
      * blanking the other two fields against the real engine.
      */
@@ -1898,7 +2009,7 @@ export function createMockIpc(
         rows.push({
           conversation_id: cid,
           provider: raw.provider,
-          // `conversations.account` is NOT NULL DEFAULT '' (`llm_anthology/corpus.py:208`),
+          // `conversations.account` is NOT NULL DEFAULT '' (`llm_anthology/corpus.py:186`),
           // so an unknown account is the EMPTY STRING on this surface — note that
           // `conversationGet` above reports the same fact as `null`, because that DTO's
           // field really is nullable. Two shapes, one underlying blank.
@@ -1917,7 +2028,7 @@ export function createMockIpc(
     },
 
     /** The tag facet, case-collapsed with the lexicographically-first display form and
-     *  ordered by the casefolded tag (`llm_anthology/metadata.py:564-578`). */
+     *  ordered by the casefolded tag (`llm_anthology/metadata.py:564-579`). */
     async metadataTags(): Promise<TagCount[]> {
       const counts = new Map<string, number>();
       const display = new Map<string, string>();
@@ -1942,7 +2053,7 @@ export function createMockIpc(
      * `codexHome` is still VALIDATED (non-empty, local, non-UNC) rather than ignored: the
      * argument being required is a safety property of this call — an automated probe once
      * read the owner's live Codex store through a defaulted home
-     * (`llm_anthology/sidecar.py:1743-1743`) — so a UI that forgot to collect it must fail
+     * (`llm_anthology/sidecar.py:1748-1748`) — so a UI that forgot to collect it must fail
      * here too, not only against the engine.
      *
      * NOT REPRODUCIBLE HERE: the engine's "missing home -> empty result, not an error"
@@ -2026,7 +2137,7 @@ export function createMockIpc(
           throw rpcError(RPC_INVALID_PARAMS, "each target needs a non-empty file_path");
         }
         // Every RPC-built target is forced to UNKNOWN — the client cannot assert a store
-        // kind (`llm_anthology/sidecar.py:1890`).
+        // kind (`llm_anthology/sidecar.py:1895`).
         const copy: MaintenanceCopy = {
           session_id: target.session_id ?? "",
           file_path: target.file_path,
@@ -2065,7 +2176,7 @@ export function createMockIpc(
             detail: `protected store path: '${target.file_path}'`,
           });
           // Not the `duplicate-target` REVIEW branch: every other block reason raises
-          // DANGEROUS with this same wording (`maintenance.py:570-575`).
+          // DANGEROUS with this same wording (`maintenance.py:563-565`).
           warnings.push({
             severity: 2,
             severity_name: "DANGEROUS",
@@ -2076,7 +2187,7 @@ export function createMockIpc(
         // `duplicate-target`: two entries naming ONE physical file. The likeliest real UI
         // bug on this surface — feeding `dedup.sessions`' canonical AND duplicate paths
         // straight into a plan does exactly this — and the engine blocks the second rather
-        // than planning one file twice (`maintenance.py:546-559`).
+        // than planning one file twice (`maintenance.py:541-552`).
         if (plannedSources.has(key)) {
           blocked.push({
             target: copy,
@@ -2106,7 +2217,7 @@ export function createMockIpc(
         // A BLOCKED target keeps the caller's value, because the engine deliberately leaves a
         // refused target unmeasured rather than stat-ing a path it declined.
         allowed.push({ ...copy, size_bytes: 0 });
-        // EVERY allowed target raises a DANGEROUS warning (`maintenance.py:582-587`), so a
+        // EVERY allowed target raises a DANGEROUS warning (`maintenance.py:563-565`), so a
         // perfectly healthy plan is never warning-free.
         warnings.push({
           severity: 2,
@@ -2114,7 +2225,7 @@ export function createMockIpc(
           message: `Dangerous maintenance target: ${target.file_path}`,
         });
         // A deterministic `-N` suffix, not a GUID, so the destination can be SHOWN in the
-        // preview and verified later (`maintenance.py:487-502`).
+        // preview and verified later (`maintenance.py:487-501`).
         const base = winBasename(target.file_path);
         const dot = base.lastIndexOf(".");
         const stem = dot > 0 ? base.slice(0, dot) : base;
@@ -2182,7 +2293,7 @@ export function createMockIpc(
         throw rpcError(RPC_MAINTENANCE_REFUSED, "Typed confirmation is required.");
       if (confirmation !== preview.required_typed_confirmation) {
         // Deliberately NOT consuming the handle: a typo must be correctable without forcing
-        // a re-plan (`tests/test_sidecar_maintenance.py:205-224`).
+        // a re-plan (`tests/test_sidecar_maintenance.py:205-217`).
         throw rpcError(RPC_MAINTENANCE_REFUSED, "Typed confirmation does not match the preview.");
       }
       plans.delete(planId); // accepted -> consumed, so a run can never be replayed
@@ -2195,7 +2306,7 @@ export function createMockIpc(
       const manifestPath = winJoin(preview.checkpoint_root, `manifest-${nextManifest}.json`);
       nextManifest += 1;
       manifests.set(manifestPath, { moves: [...preview.plan], restored: false });
-      // Only an APPLIED run enters the ledger (`tests/test_sidecar_maintenance.py:345-353`).
+      // Only an APPLIED run enters the ledger (`tests/test_sidecar_maintenance.py:345-352`).
       // `recorded_at_ms` steps by a fixed minute per run rather than reading the clock, so
       // the newest-first order is deterministic and testable.
       runs.push({
@@ -2239,7 +2350,7 @@ export function createMockIpc(
         );
       }
 
-      // THE ENGINE'S PER-ENTRY RULE, ported (`llm_anthology/maintenance.py:838-849`), applied
+      // THE ENGINE'S PER-ENTRY RULE, ported (`llm_anthology/maintenance.py:838-847`), applied
       // to a MODELLED filesystem state instead of a real one:
       //
       //   checkpoint copy MISSING + original PRESENT -> skipped (never moved / already back);
@@ -2255,7 +2366,7 @@ export function createMockIpc(
       // marked "exactly one" entry unaccounted, which was an invented number: the probe
       // measured engine 2 / mock 1 on the same input.
       //
-      // NOT the duplicate-entry guards (`maintenance.py:826-835`). Those refuse a manifest
+      // NOT the duplicate-entry guards (`maintenance.py:811-816`). Those refuse a manifest
       // whose entries repeat an original or a checkpoint copy, and they are unreachable here:
       // this mock's own `plan` already blocks `duplicate-target` and de-dupes destinations, so
       // a manifest it issued can never contain a repeat. Porting them would add a branch no
@@ -2285,7 +2396,7 @@ export function createMockIpc(
       }
       if (apply) record.restored = true;
       // NOTE the ledger is NOT updated here, matching the RPC surface: `record_run` is
-      // called only from `maintenance.execute` (`llm_anthology/sidecar.py:1932-1933`), so a
+      // called only from `maintenance.execute` (`llm_anthology/sidecar.py:1937-1938`), so a
       // restored run keeps `status: "executed"` in `maintenance.runs`.
       return {
         executed: apply,

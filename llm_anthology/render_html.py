@@ -226,8 +226,12 @@ def _block_html(b):
             % sanitize.neutralize_html(b.data.get("file_name") or "file")
         )
     if b.type == "code":
-        lang = b.data.get("language") or ""
-        cls = ' class="language-%s"' % html.escape(lang, quote=True) if lang else ""
+        lang = b.data.get("language") or ""  # ATTRIBUTE surface -> inert NCRs, never a badge span
+        cls = (
+            ' class="language-%s"' % sanitize.ncr_invisibles(html.escape(lang, quote=True))
+            if lang
+            else ""
+        )
         return "<pre><code%s>%s</code></pre>" % (
             cls,
             sanitize.badge_invisibles(html.escape(b.text or "", quote=False)),
@@ -246,9 +250,12 @@ def _block_html(b):
         # browsers normalise "\" to "/" after it runs, so /\host/x.png fetched remotely.
         if sanitize.is_local_media_path(path):
             rel = path if "/" in path else ("../media/" + path)
+            # src and alt are ATTRIBUTES -> inert numeric refs, never a badge span.
+            # is_local_media_path gates the FETCH; it says nothing about invisibles,
+            # so a flagged codepoint in a legitimately-local filename reached the DOM raw.
             return '<figure class="media"><img src="%s" alt="%s" loading="lazy"></figure>' % (
-                html.escape(rel, quote=True),
-                html.escape(path, quote=True),
+                sanitize.ncr_invisibles(html.escape(rel, quote=True)),
+                sanitize.ncr_invisibles(html.escape(path, quote=True)),
             )
         return '<span class="chip">🖼 %s</span>' % sanitize.neutralize_html(path or "media")
     if b.type == "unknown":
@@ -266,12 +273,43 @@ def _block_html(b):
     return '<div class="md">%s</div>' % _md_to_html(b.text)
 
 
-def _turn_html(turn):
+_PROVIDER_IDENTITIES = {
+    "claude": ("Claude", "C"),
+    "chatgpt": ("ChatGPT", "G"),
+    "gemini": ("Gemini", "G"),
+    "codex": ("Codex", "X"),
+    "grok": ("Grok", "G"),
+    "claude-code": ("Claude Code", "C"),
+    "claude_code": ("Claude Code", "C"),
+    "cursor": ("Cursor", "U"),
+    "opencode": ("OpenCode", "O"),
+    "antigravity": ("Antigravity", "A"),
+}
+
+
+def _assistant_identity(provider):
+    raw = (provider or "").strip()
+    if not raw:
+        return ("Assistant", "A")
+    known = _PROVIDER_IDENTITIES.get(raw.lower())
+    if known is not None:
+        return known
+    clean = sanitize.sanitize_for_copy(raw).strip()
+    if not clean:
+        return ("Assistant", "A")
+    label = html.escape(clean[:1].upper() + clean[1:], quote=False)
+    av = html.escape(clean[0].upper(), quote=False)
+    return (label, av)
+
+
+def _turn_html(turn, provider="claude"):
     role = "human" if turn.role == "human" else "assistant"
-    who = "You" if role == "human" else "Claude"
-    av = "Y" if role == "human" else "C"
+    if role == "human":
+        who, av = "You", "Y"
+    else:
+        who, av = _assistant_identity(provider)
     branch = (
-        ('<span class="branch">%d/%d</span>' % (turn.branch["index"], turn.branch["total"]))
+        '<span class="branch">%d/%d</span>' % (turn.branch["index"], turn.branch["total"])
         if turn.branch
         else ""
     )
@@ -289,7 +327,7 @@ def render_conversation_html(conv, theme="claude"):
     meta = sanitize.neutralize_html(
         " · ".join(x for x in [conv.provider, conv.account, conv.created_at] if x)
     )
-    turns = "".join(_turn_html(t) for t in conv.turns)
+    turns = "".join(_turn_html(t, conv.provider) for t in conv.turns)
     return (
         '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         '<meta http-equiv="Content-Security-Policy" content="%s">'
