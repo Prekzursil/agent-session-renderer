@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import pathlib
 import re
@@ -9,9 +10,7 @@ import re
 import pytest
 
 import agent_session_renderer
-import agent_session_renderer.cli as asr_cli
-import agent_session_renderer.sidecar as asr_sidecar
-import llm_anthology
+from llm_anthology import __version__ as anth_version
 from llm_anthology import cli as anth_cli
 from llm_anthology import sidecar as anth_sidecar
 
@@ -20,7 +19,9 @@ SOURCE_MARKER = REPO / ".github" / "workflows" / "release.yml"
 
 
 def test_agent_session_renderer_reexports_engine_surface():
-    assert agent_session_renderer.__version__ == llm_anthology.__version__
+    asr_cli = importlib.import_module("agent_session_renderer.cli")
+    asr_sidecar = importlib.import_module("agent_session_renderer.sidecar")
+    assert agent_session_renderer.__version__ == anth_version
     assert agent_session_renderer.main is anth_cli.main
     assert asr_cli.main is anth_cli.main
     assert asr_sidecar.main is anth_sidecar.main
