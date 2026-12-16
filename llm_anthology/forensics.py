@@ -207,10 +207,11 @@ def _extract_tool_name_and_input(block: Block) -> tuple[str, dict[str, Any]]:
     if isinstance(raw_in, str):
         try:
             parsed = json.loads(raw_in)
-            if isinstance(parsed, dict):
-                return name, parsed
         except ValueError:
-            pass
+            # Malformed JSON tool-input string: fall back to outer block.data mapping.
+            return name, dict(block.data)
+        if isinstance(parsed, dict):
+            return name, parsed
     return name, dict(block.data)
 
 
