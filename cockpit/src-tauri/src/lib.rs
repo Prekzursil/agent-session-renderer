@@ -92,6 +92,7 @@ struct EngineState {
 ///     because the engine must read files that ALREADY exist (a session store it
 ///     ingests; a manifest it restores from) and inheritance alone never reaches them.
 ///   * `ModifyTree(dir)` — as above but writable: maintenance MOVES real files.
+#[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
 enum PathGrantNeed {
     ReadTree(PathBuf),
@@ -119,6 +120,7 @@ enum PathGrantNeed {
 ///     engine refuses UNC destinations anyway — so the grant layer must refuse to
 ///     touch them FIRST;
 ///   * already inside one of the provisioned `grant_roots` — covered since first run.
+#[cfg(any(windows, test))]
 fn path_grants_for(method: &str, params: &Value, grant_roots: &[PathBuf]) -> Vec<PathGrantNeed> {
     use PathGrantNeed::{IndexFile, ModifyDirOf, ModifyTree, ReadTree, ReadTreeOf, ReadTreeOrFile};
     type Wrap = fn(PathBuf) -> PathGrantNeed;
