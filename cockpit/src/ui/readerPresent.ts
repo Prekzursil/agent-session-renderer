@@ -4,20 +4,13 @@
  * Same reason as `emptyStateLabel` and `searchPresent`: vitest runs `environment: "node"`
  * here, so a rule inside a method that also calls `document.createElement` cannot be tested.
  *
- * The rule this module exists to enforce: NO BLOCK RENDERS AS NOTHING. `conversation.get`
- * was built and never wired, so nothing had ever decided what a `tool_use` or a `thinking`
- * block looks like. The obvious first cut — render `type === "text"` — would hide most of a
- * coding session while still looking like a finished transcript, which is the worst
- * available outcome for a reader.
+ * The rule this module exists to enforce: NO BLOCK RENDERS AS NOTHING.
  */
 
-import type { ConversationBlock, ConversationStub } from "../ipc/types";
+import type { ConversationBlock, ConversationStub, ConversationTurn } from "../ipc/types";
 
 /**
  * Every block type the engine can emit, from `llm_anthology/ir.py` and the adapters.
- *
- * Kept as a list so a test can walk it: adding a type on the Python side without deciding
- * how it looks here fails that test instead of silently vanishing from the reader.
  */
 export const BLOCK_KINDS = [
   "text",
@@ -31,6 +24,23 @@ export const BLOCK_KINDS = [
   "event",
   "unknown",
 ] as const;
+
+/**
+ * Four-mode transcript switch absorbed from `codex-session-manager` (`SessionTranscriptFormatter`):
+ * - `readable`: collapsible paired tool bursts, unified file diffs, collapsed thinking;
+ * - `dialogue`: human/assistant prose foregrounded, tool/thinking chatter condensed to a 1-line chip;
+ * - `audit`: all thinking, tool calls/results, diffs, and metadata expanded for forensic review;
+ * - `raw`: uncoalesced verbatim block payloads.
+ */
+export const READER_MODES = ["readable", "dialogue", "audit", "raw"] as const;
+export type ReaderMode = (typeof READER_MODES)[number];
+
+export const READER_MODE_LABELS: Record<ReaderMode, string> = {
+  readable: "Readable",
+  dialogue: "Dialogue",
+  audit: "Audit",
+  raw: "Raw",
+};
 
 /** Human labels for the block types that are not plain prose. "" means render bare. */
 const BLOCK_LABELS: Record<string, string> = {
@@ -56,15 +66,57 @@ export interface BlockDisplay {
   body: string;
 }
 
-/**
- * Decide how one block appears.
- *
- * `Block.text` is the display text for every type — the body for text/thinking, a LABEL for
- * the others — so it is the first choice. When an adapter leaves it empty and puts the
- * content in `data` (which happens for tool blocks), the payload is shown rather than an
- * empty bubble that reads as a broken message. A type nobody has decided on is shown with
- * its raw type as the badge: visible and honestly unrecognised, never dropped.
- */
+/** One line in a unified file-edit diff view. */
+export interface DiffLine {
+  kind: "add" | "del" | "ctx";
+  text: string;
+}
+
+/** Extracted structured file-edit diff from an `Edit`/`Write`/`MultiEdit`/`apply_patch` block. */
+export interface EditDiffView {
+  path: string;
+  toolName: string;
+  lines: DiffLine[];
+}
+
+/** Grouped unit inside a turn for `readable` / `audit` presentation. */
+export type TurnRenderUnit =
+  | {
+      unitKind: "single";
+      block: ConversationBlock;
+      display: BlockDisplay;
+      diff: EditDiffView | null;
+      isError: boolean;
+    }
+  | {
+      unitKind: "tool_burst";
+      summary: string;
+      errorCount: number;
+      items: Array<{
+        block: ConversationBlock;
+        display: BlockDisplay;
+        diff: EditDiffView | null;
+        isError: boolean;
+      }>;
+    }
+  | {
+      unitKind: "dialogue_chip";
+      summary: string;
+    };
+
+/** Deterministic client-side forensics & token/cost HUD summary for the open transcript. */
+export interface ReaderForensicsHud {
+  health: "healthy" | "warning" | "critical";
+  turnCount: number;
+  toolCalls: number;
+  toolErrors: number;
+  doomLoops: number;
+  estTokens: number;
+  estCostUsd: number;
+  badgeText: string;
+}
+
+/** Decide how one block appears. */
 export function blockDisplay(block: ConversationBlock): BlockDisplay {
   const label = BLOCK_LABELS[block.type] ?? block.type;
   const text = (block.text ?? "").trim();
@@ -77,15 +129,7 @@ export function blockDisplay(block: ConversationBlock): BlockDisplay {
   };
 }
 
-/**
- * Reduce a block type to a safe CSS class suffix.
- *
- * `block.type` originates in a file on disk, by way of the adapters, and is interpolated
- * into a `className`. Everything outside `[a-z0-9]` collapses to a dash, so a type carrying
- * a space (which would split the attribute into two classes) or a quote cannot reach the
- * DOM as anything but a class name. An empty result becomes `unknown` rather than leaving a
- * dangling `reader-block-`.
- */
+/** Reduce a block type to a safe CSS class suffix (`[a-z0-9-]`). */
 export function blockClass(kind: string): string {
   return kind.replace(/[^a-z0-9]+/gi, "-").toLowerCase() || "unknown";
 }
@@ -97,14 +141,7 @@ export function roleLabel(role: string): string {
   return role === "" ? "unknown" : role;
 }
 
-/**
- * A turn's time, formatted for reading rather than sorting: `YYYY-MM-DD HH:MM` in UTC.
- *
- * UTC because deriving a local calendar time here would make the output depend on the
- * machine, and a transcript is a record of when something happened, not of where it is read.
- * An unparseable or absent timestamp yields "" — an undated turn is real, and inventing a
- * time for it would be worse than an empty cell.
- */
+/** A turn's time, formatted for reading rather than sorting: `YYYY-MM-DD HH:MM` in UTC. */
 export function turnWhen(timestamp: string): string {
   if (!timestamp) return "";
   const ms = Date.parse(timestamp);
@@ -118,14 +155,7 @@ export function readerTitle(conv: { id: string; title?: string }): string {
   return title === "" ? `untitled · ${conv.id}` : title;
 }
 
-/**
- * The line under the heading.
- *
- * It reports `parse_errors`, which the engine has always counted and nothing has ever
- * shown. A transcript that silently dropped unparseable lines is a confident lie about what
- * the session contained; saying "3 lines could not be parsed" costs nothing and makes the
- * gap visible where it matters.
- */
+/** The line under the heading, disclosing `parse_errors` honestly. */
 export function readerSubtitle(info: {
   provider: string;
   turns: number;
@@ -137,13 +167,7 @@ export function readerSubtitle(info: {
   return `${info.provider} · ${turns} · ${lines} could not be parsed`;
 }
 
-/**
- * Why a conversation cannot be shown, in words a user can act on.
- *
- * The engine's reasons are precise but terse; "no reader for provider 'chatgpt'" reads as a
- * bug rather than as a known limit of that source format, which it is — an export keeps many
- * conversations in one file, so a stored path does not identify one.
- */
+/** Why a conversation cannot be shown, in words a user can act on. */
 export function stubExplanation(stub: ConversationStub): string {
   const reason = (stub.reason ?? "").trim();
   const noReader = /^no reader for provider '?"?([^'"]*)'?"?$/.exec(reason);
@@ -163,11 +187,6 @@ export function stubExplanation(stub: ConversationStub): string {
   }
   const rejected = /^rollout rejected: (.+)$/s.exec(reason);
   if (rejected !== null) {
-    // A DIFFERENT situation from "unavailable": the path is recorded and the file may well
-    // exist, but the engine refused to touch it. Saying "moved or deleted" here would send
-    // the user hunting for a file that is sitting right where they left it. The engine's own
-    // wording is appended rather than paraphrased — it names which rule was broken, and a
-    // future rule added engine-side must not silently render as this one.
     return (
       "This conversation was indexed from a location the engine refused to read, so " +
       "its transcript was not loaded. This protects you: opening a network path can leak " +
@@ -176,4 +195,353 @@ export function stubExplanation(stub: ConversationStub): string {
   }
   if (reason === "") return "This conversation has no readable transcript.";
   return `This conversation has no readable transcript: ${reason}`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return null;
+}
+
+function unwrapToolInput(block: ConversationBlock): {
+  toolName: string;
+  input: Record<string, unknown>;
+} {
+  const outer = asRecord(block.data) ?? {};
+  const rawName = outer.name ?? outer.tool ?? block.text ?? "tool";
+  const toolName = typeof rawName === "string" && rawName.trim() !== "" ? rawName.trim() : "tool";
+  const nested = asRecord(outer.input);
+  if (nested !== null) return { toolName, input: nested };
+  if (typeof outer.input === "string") {
+    try {
+      const parsed: unknown = JSON.parse(outer.input);
+      const rec = asRecord(parsed);
+      if (rec !== null) return { toolName, input: rec };
+    } catch {
+      // keep outer fallback
+    }
+  }
+  return { toolName, input: outer };
+}
+
+function pickFilePath(input: Record<string, unknown>): string {
+  for (const key of ["file_path", "path", "Path", "TargetFile", "target_file", "filename"]) {
+    const candidate = input[key];
+    if (typeof candidate === "string" && candidate.trim() !== "") {
+      return candidate.trim();
+    }
+  }
+  return "";
+}
+
+/** Build a compact line-by-line unified diff between `oldText` and `newText`. */
+export function computeUnifiedDiffLines(oldText: string, newText: string): DiffLine[] {
+  const oldLines = oldText === "" ? [] : oldText.split(/\r?\n/);
+  const newLines = newText === "" ? [] : newText.split(/\r?\n/);
+  const out: DiffLine[] = [];
+  let prefix = 0;
+  while (
+    prefix < oldLines.length &&
+    prefix < newLines.length &&
+    oldLines[prefix] === newLines[prefix]
+  ) {
+    out.push({ kind: "ctx", text: oldLines[prefix] });
+    prefix++;
+  }
+  let oldEnd = oldLines.length - 1;
+  let newEnd = newLines.length - 1;
+  const suffix: DiffLine[] = [];
+  while (oldEnd >= prefix && newEnd >= prefix && oldLines[oldEnd] === newLines[newEnd]) {
+    suffix.push({ kind: "ctx", text: oldLines[oldEnd] });
+    oldEnd--;
+    newEnd--;
+  }
+  for (let i = prefix; i <= oldEnd; i++) out.push({ kind: "del", text: oldLines[i] });
+  for (let j = prefix; j <= newEnd; j++) out.push({ kind: "add", text: newLines[j] });
+  suffix.reverse();
+  out.push(...suffix);
+  return out;
+}
+
+function parsePatchLines(patchText: string): { path: string; lines: DiffLine[] } | null {
+  const rawLines = patchText.split(/\r?\n/);
+  const lines: DiffLine[] = [];
+  let path = "";
+  for (const raw of rawLines) {
+    if (raw.startsWith("*** Update File: ") || raw.startsWith("*** Add File: ")) {
+      path = raw.replace(/^\*\*\* (?:Update|Add) File:\s*/, "").trim();
+    } else if (raw.startsWith("+++ b/")) {
+      path = raw.slice(6).trim();
+    } else if (raw.startsWith("+") && !raw.startsWith("+++")) {
+      lines.push({ kind: "add", text: raw.slice(1) });
+    } else if (raw.startsWith("-") && !raw.startsWith("---")) {
+      lines.push({ kind: "del", text: raw.slice(1) });
+    } else if (raw.startsWith(" ")) {
+      lines.push({ kind: "ctx", text: raw.slice(1) });
+    }
+  }
+  return lines.length > 0 ? { path: path || "(patch)", lines } : null;
+}
+
+/** Extract a structured file-edit diff from a `tool_use` block when present. */
+export function extractEditDiff(block: ConversationBlock): EditDiffView | null {
+  if (block.type !== "tool_use") return null;
+  const { toolName, input } = unwrapToolInput(block);
+  const path = pickFilePath(input);
+
+  const oldStr = input.old_string ?? input.Target ?? input.oldText;
+  const newStr = input.new_string ?? input.Replacement ?? input.newText;
+  if (typeof oldStr === "string" && typeof newStr === "string") {
+    return {
+      path: path || "(file)",
+      toolName,
+      lines: computeUnifiedDiffLines(oldStr, newStr),
+    };
+  }
+
+  if (Array.isArray(input.edits) && input.edits.length > 0) {
+    const merged: DiffLine[] = [];
+    for (const item of input.edits) {
+      const rec = asRecord(item);
+      if (rec !== null) {
+        const o = typeof rec.old_string === "string" ? rec.old_string : String(rec.Target ?? "");
+        const n =
+          typeof rec.new_string === "string" ? rec.new_string : String(rec.Replacement ?? "");
+        merged.push(...computeUnifiedDiffLines(o, n));
+      }
+    }
+    if (merged.length > 0) return { path: path || "(file)", toolName, lines: merged };
+  }
+
+  const patchCandidate = input.patch ?? input.diff ?? block.text;
+  if (typeof patchCandidate === "string" && patchCandidate.includes("*** ")) {
+    const parsed = parsePatchLines(patchCandidate);
+    if (parsed !== null) return { path: path || parsed.path, toolName, lines: parsed.lines };
+  }
+
+  const writeBody = input.content ?? input.Content;
+  if (path !== "" && typeof writeBody === "string" && writeBody !== "") {
+    return {
+      path,
+      toolName,
+      lines: computeUnifiedDiffLines("", writeBody),
+    };
+  }
+  return null;
+}
+
+/** Detect whether a `tool_result` block represents a tool failure. */
+export function isBlockError(block: ConversationBlock): boolean {
+  if (block.type !== "tool_result") return false;
+  const rec = asRecord(block.data);
+  if (rec !== null) {
+    if (rec.is_error === true) return true;
+    const rc = rec.rc ?? rec.exit_code;
+    if (typeof rc === "number" && rc !== 0) return true;
+  }
+  const trimmed = (block.text ?? "").trimStart();
+  return (
+    trimmed.startsWith("Error:") ||
+    trimmed.startsWith("ERROR:") ||
+    trimmed.startsWith("Traceback (most recent call last):")
+  );
+}
+
+/** Extract distinct touched file paths across `turns` in order of first appearance. */
+export function extractTouchedFiles(turns: readonly ConversationTurn[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const turn of turns) {
+    for (const block of turn.blocks) {
+      if (block.type !== "tool_use") continue;
+      const { input } = unwrapToolInput(block);
+      const direct = pickFilePath(input);
+      if (direct !== "" && !seen.has(direct)) {
+        seen.add(direct);
+        out.push(direct);
+      }
+      const diff = extractEditDiff(block);
+      if (diff !== null && !diff.path.startsWith("(") && !seen.has(diff.path)) {
+        seen.add(diff.path);
+        out.push(diff.path);
+      }
+    }
+  }
+  return out;
+}
+
+/** Project one turn's blocks into `TurnRenderUnit` items for the active `ReaderMode`. */
+export function buildTurnRenderUnits(turn: ConversationTurn, mode: ReaderMode): TurnRenderUnit[] {
+  if (mode === "raw") {
+    return turn.blocks.map((block) => ({
+      unitKind: "single",
+      block,
+      display: {
+        kind: block.type,
+        label: `raw:${block.type}`,
+        body: JSON.stringify(block, null, 2),
+      },
+      diff: null,
+      isError: isBlockError(block),
+    }));
+  }
+
+  if (mode === "dialogue") {
+    const units: TurnRenderUnit[] = [];
+    let toolCount = 0;
+    let thinkCount = 0;
+    for (const block of turn.blocks) {
+      if (block.type === "tool_use") {
+        toolCount++;
+      } else if (block.type === "tool_result") {
+        // paired with tool_use count
+      } else if (block.type === "thinking") {
+        thinkCount++;
+      } else {
+        units.push({
+          unitKind: "single",
+          block,
+          display: blockDisplay(block),
+          diff: null,
+          isError: false,
+        });
+      }
+    }
+    if (toolCount > 0 || thinkCount > 0 || units.length === 0) {
+      const parts: string[] = [];
+      if (thinkCount > 0) {
+        parts.push(`${thinkCount} thinking step${thinkCount === 1 ? "" : "s"}`);
+      }
+      if (toolCount > 0) {
+        parts.push(`${toolCount} tool call${toolCount === 1 ? "" : "s"}`);
+      }
+      units.push({
+        unitKind: "dialogue_chip",
+        summary: parts.length > 0 ? parts.join(" · ") : "tool result",
+      });
+    }
+    return units;
+  }
+
+  // `readable` & `audit`: group consecutive tool_use / tool_result blocks into tool bursts
+  const units: TurnRenderUnit[] = [];
+  let burst: Array<{
+    block: ConversationBlock;
+    display: BlockDisplay;
+    diff: EditDiffView | null;
+    isError: boolean;
+  }> = [];
+
+  const flushBurst = (): void => {
+    if (burst.length === 0) return;
+    const counts = new Map<string, number>();
+    let errorCount = 0;
+    for (const item of burst) {
+      if (item.block.type === "tool_use") {
+        const { toolName } = unwrapToolInput(item.block);
+        counts.set(toolName, (counts.get(toolName) ?? 0) + 1);
+      }
+      if (item.isError) errorCount++;
+    }
+    const parts: string[] = [];
+    for (const [name, cnt] of counts.entries()) {
+      parts.push(`${name} ×${cnt}`);
+    }
+    if (parts.length === 0) parts.push(`tool results ×${burst.length}`);
+    if (errorCount > 0) parts.push(`${errorCount} error${errorCount === 1 ? "" : "s"}`);
+    units.push({
+      unitKind: "tool_burst",
+      summary: parts.join(" · "),
+      errorCount,
+      items: burst,
+    });
+    burst = [];
+  };
+
+  for (const block of turn.blocks) {
+    if (block.type === "tool_use" || block.type === "tool_result") {
+      burst.push({
+        block,
+        display: blockDisplay(block),
+        diff: extractEditDiff(block),
+        isError: isBlockError(block),
+      });
+    } else {
+      flushBurst();
+      units.push({
+        unitKind: "single",
+        block,
+        display: blockDisplay(block),
+        diff: null,
+        isError: false,
+      });
+    }
+  }
+  flushBurst();
+  return units;
+}
+
+/** Filter turns matching a case-insensitive query across prose, tool names, and file paths. */
+export function filterTurns(turns: readonly ConversationTurn[], query: string): ConversationTurn[] {
+  const needle = query.trim().toLowerCase();
+  if (needle === "") return [...turns];
+  return turns.filter((turn) =>
+    turn.blocks.some((block) => {
+      if ((block.text ?? "").toLowerCase().includes(needle)) return true;
+      if (block.data !== undefined && JSON.stringify(block.data).toLowerCase().includes(needle)) {
+        return true;
+      }
+      return false;
+    }),
+  );
+}
+
+/** Compute deterministic offline forensics & token/cost HUD metrics over `turns`. */
+export function summarizeReaderForensics(turns: readonly ConversationTurn[]): ReaderForensicsHud {
+  let toolCalls = 0;
+  let toolErrors = 0;
+  let totalChars = 0;
+  const failBySig = new Map<string, number>();
+  let lastSig = "";
+
+  for (const turn of turns) {
+    for (const block of turn.blocks) {
+      totalChars += (block.text ?? "").length;
+      if (block.data !== undefined) totalChars += JSON.stringify(block.data).length;
+      if (block.type === "tool_use") {
+        toolCalls++;
+        const { toolName, input } = unwrapToolInput(block);
+        lastSig = `${toolName}:${pickFilePath(input)}`;
+      } else if (block.type === "tool_result" && isBlockError(block)) {
+        toolErrors++;
+        const key = lastSig || "tool";
+        failBySig.set(key, (failBySig.get(key) ?? 0) + 1);
+      }
+    }
+  }
+
+  let doomLoops = 0;
+  for (const count of failBySig.values()) {
+    if (count >= 3) doomLoops++;
+  }
+  const estTokens = totalChars === 0 ? 0 : Math.max(1, Math.round(totalChars / 4));
+  const estCostUsd = Number(((estTokens / 1_000_000) * 3.0).toFixed(4));
+  const health: "healthy" | "warning" | "critical" =
+    doomLoops > 0 ? "critical" : toolErrors >= 2 ? "warning" : "healthy";
+  const badgeText =
+    `${health.toUpperCase()} · ${toolCalls} tools · ${toolErrors} errors` +
+    (doomLoops > 0 ? ` · ${doomLoops} doom-loop` : "") +
+    ` · ~${estTokens.toLocaleString("en-US")} tok ($${estCostUsd.toFixed(4)})`;
+
+  return {
+    health,
+    turnCount: turns.length,
+    toolCalls,
+    toolErrors,
+    doomLoops,
+    estTokens,
+    estCostUsd,
+    badgeText,
+  };
 }
