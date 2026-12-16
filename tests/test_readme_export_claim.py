@@ -69,7 +69,7 @@ requires_source_tree = pytest.mark.skipif(
 # human -- so the reader RAISES rather than handing back text nobody has vetted.
 ANCHORS = {
     "README.md": ("## What it does", "### Ingest", "## Architecture"),
-    "CHANGELOG.md": ("# Changelog", "## [Unreleased]", "## [0.1.1]"),
+    "CHANGELOG.md": ("# Changelog", "## [Unreleased]", "## [1.0.0]", "## [0.1.1]"),
 }
 
 
@@ -225,46 +225,47 @@ LANDED_UNITS = ("U-CA1", "U-CB1", "U-SEC1", "U-SEC2", "U-GATE1", "U-SSOT1")
 EMPTY_UNRELEASED = "Nothing yet."
 
 
-def unreleased_section(text):
-    """-> the body of `## [Unreleased]`, exclusive of the next `## ` heading."""
-    start = text.index("## [Unreleased]") + len("## [Unreleased]")
-    rest = text[start:]
+def changelog_section(text, heading="## [1.0.0]"):
+    """-> the body of `heading`, exclusive of the next `## ` heading."""
+    start = text.index(heading)
+    line_end = text.index("\n", start)
+    rest = text[line_end + 1 :]
     end = rest.index("\n## ")
     return rest[:end].strip()
 
 
 @requires_source_tree
-def test_changelog_unreleased_is_no_longer_empty():
-    """2,182 insertions across 20 files landed while this said "Nothing yet."."""
-    body = unreleased_section(read_doc(CHANGELOG))
+def test_changelog_v100_is_not_empty():
+    """2,182+ insertions across the unified 1.0.0 release are documented under [1.0.0]."""
+    body = changelog_section(read_doc(CHANGELOG), "## [1.0.0]")
     assert EMPTY_UNRELEASED not in body, (
-        "CHANGELOG.md [Unreleased] still says %r while 624c9da is on the branch" % EMPTY_UNRELEASED
+        "CHANGELOG.md [1.0.0] still says %r while 1.0.0 work units landed" % EMPTY_UNRELEASED
     )
     assert len(body) > 200, (
-        "CHANGELOG.md [Unreleased] is %d chars -- too short to describe six work units" % len(body)
+        "CHANGELOG.md [1.0.0] is %d chars -- too short to describe six work units" % len(body)
     )
 
 
 @requires_source_tree
-def test_changelog_unreleased_names_every_landed_unit():
+def test_changelog_v100_names_every_landed_unit():
     """Each unit is traceable to its finding, so a reader can audit the claim."""
-    body = unreleased_section(read_doc(CHANGELOG))
+    body = changelog_section(read_doc(CHANGELOG), "## [1.0.0]")
     missing = [u for u in LANDED_UNITS if u not in body]
     assert missing == [], (
-        "CHANGELOG.md [Unreleased] does not name %r -- the entry is not traceable to "
+        "CHANGELOG.md [1.0.0] does not name %r -- the entry is not traceable to "
         "the units it describes." % (missing,)
     )
 
 
 @requires_source_tree
-def test_changelog_unreleased_detector_fires_on_the_known_broken_state():
-    """BOTH-STATES: the section reader must return the EMPTY body from the old file."""
+def test_changelog_section_detector_fires_on_the_known_broken_state():
+    """BOTH-STATES: the section reader must return the EMPTY body from an empty section."""
     shipped_before = (
         "# Changelog\n\n## [Unreleased]\n\nNothing yet.\n\n## [0.1.1] - 2026-08-12\n\nx\n"
     )
-    body = unreleased_section(shipped_before)
+    body = changelog_section(shipped_before, "## [Unreleased]")
     assert body == EMPTY_UNRELEASED, (
-        "the [Unreleased] reader returned %r for the exact pre-fix file, so it is not "
+        "the section reader returned %r for the exact pre-fix file, so it is not "
         "reading the section it claims to" % body
     )
     assert [u for u in LANDED_UNITS if u not in body] == list(LANDED_UNITS), (

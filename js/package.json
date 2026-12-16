@@ -1,6 +1,6 @@
 {
   "name": "agent-session-renderer",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Agent Session Renderer (asr) \u2014 zero-egress TypeScript/Node renderer and CLI for ChatGPT, Claude, Gemini, and coding-agent session transcripts.",
   "keywords": [
     "chatgpt",

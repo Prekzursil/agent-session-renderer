@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Agent Session Renderer",
   "mainBinaryName": "Agent Session Renderer",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "identifier": "com.agentsessionrenderer.cockpit",
   "build": {
     "beforeDevCommand": "npm run dev",

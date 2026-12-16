@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-session-renderer"
-version = "0.1.1"
+version = "1.0.0"
 description = "Agent Session Renderer (asr) — local, zero-egress renderer, forensics & desktop cockpit for AI coding sessions (Claude Code, Codex, Gemini, ChatGPT, Grok, Cursor, OpenCode) in HTML, Markdown, plaintext & CSIR."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -18,7 +18,7 @@ keywords = [
     "agent-session-renderer", "asr", "session-renderer", "readable-sessions",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: End Users/Desktop",
     "Operating System :: OS Independent",
