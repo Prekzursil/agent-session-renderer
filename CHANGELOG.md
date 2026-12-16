@@ -5,13 +5,28 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 A release is three artifacts built from one commit, and they share this version number:
-the `llm-anthology` PyPI package (engine + CLI), the `llm-anthology` npm package (the
-TypeScript renderer port), and the Windows desktop installer attached to the GitHub
-Release. See [RELEASING.md](RELEASING.md).
+the `agent-session-renderer` PyPI package (engine + `agent-session-renderer` / `asr` CLI),
+the `agent-session-renderer` npm package (the TypeScript renderer port), and the Windows
+desktop installer attached to the GitHub Release. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [1.0.0] — 2026-12-16
+
+First major production release unifying `llm-anthology`, `ai-sessions-render`,
+`codex-session-manager`, and `session-ops v2.0` under the canonical
+**`agent-session-renderer`** (`asr`) identity.
+
+### Added
+
 - **Canonical package & desktop cutover to `agent-session-renderer` (`asr`, `Agent Session Renderer`).** Published PyPI/npm identity is now `agent-session-renderer` with primary CLIs `agent-session-renderer` and `asr` plus full backward-compatible shims (`llm-anthology`, `anth`, `ai-sessions-render`, `aisr`), Python package alias `agent_session_renderer` alongside `llm_anthology`, and Tauri/AppContainer identity `com.agentsessionrenderer.cockpit` (`agent-session-renderer-cockpit-sidecar`).
+- **Live 17-harness CLI/IDE session ingestion & zero-lock SQLite WAL reader (`llm_anthology/live_agents.py`, `llm_anthology/sqlite_readonly.py`).** Ingests live local & WSL stores across Claude Code, Codex CLI (`.jsonl` + `.jsonl.zst`), Gemini CLI, Antigravity Desktop & CLI (`state.vscdb` + `transcript.jsonl`), Cursor, OpenCode, DeepSeek Harness (`session.v4.jsonl.zstd`), Windsurf, Cline, Roo Code, Continue, Aider, Copilot Chat, Goose, Zed, and Amp using in-memory `sqlite3.Connection.deserialize` WAL snapshots with zero `.db-shm` or write locks.
+- **Polyglot `csir/1.0` Time-Machine HTML & strict cryptographic envelope (`llm_anthology/csir_v2.py`).** Strict RFC 8785 JCS canonicalization, RFC 6962 `0x00`/`0x01` domain-separated SHA-256 Merkle event tree, and lossless `asr rehydrate <bundle.html>` round-trip extraction from self-contained HTML archives.
+- **Session Forensics & Cost/Cache-ROI Analytics (`llm_anthology/forensics.py`, `asr forensics`).** Automated detection of agent doom-loops, prompt-cache-bust diagnostics, token/USD cost & cache-ROI ledger, 365-day activity heatmap SVG, and local Git commit blame correlation.
+- **Five Multi-Target Export Adapters (`llm_anthology/export_targets.py`, `asr export-target`).** Offline exports to Obsidian JSON Canvas (`.canvas` DAG), OpenTelemetry `gen_ai.*` JSONL spans, ShareGPT fine-tuning JSONL, GitHub PR Markdown review cards, and hash-CSP self-contained `MiniSearch`-compatible searchable HTML bundles.
+- **Four-Mode Cockpit Reader (`Readable | Dialogue | Audit | Raw`) & `sessions_backup` Mirror Support.** Unified transcript projection controls across both the desktop cockpit and CLI/sidecar export pipelines.
 Batch 1 of the audit remediation — six work units, each traced to a measured finding in
 the gap inventory. The engine was never the problem: it has ingested downloaded ChatGPT,
 Claude, Codex and Gemini exports since the G-1 seam landed. What was broken was the
@@ -224,6 +239,7 @@ than an error, which is the class most worth knowing about.
   there would have produced a correctly-named package containing an engine that
   announces the previous version.
 
-[Unreleased]: https://github.com/Prekzursil/agent-session-renderer/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Prekzursil/agent-session-renderer/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Prekzursil/agent-session-renderer/compare/v0.1.1...v1.0.0
 [0.1.1]: https://github.com/Prekzursil/agent-session-renderer/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Prekzursil/agent-session-renderer/releases/tag/v0.1.0

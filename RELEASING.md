@@ -1,10 +1,10 @@
 # Releasing
 
-`v0.1.0` shipped across all three distribution channels (PyPI Trusted Publishing OIDC,
-npm with provenance attestation, and the self-contained Windows NSIS installer attached to
-the GitHub Release), and the in-tree manifests currently sit at `0.1.1` ahead of the `0.2.0`
-cut. This document is the runbook for cutting every release and records the one-time
-registry bootstrap for reference.
+`v1.0.0` cuts the unified flagship **`agent-session-renderer`** (`asr`) release across all
+three distribution channels (PyPI, npm with provenance attestation, and the self-contained
+Windows NSIS installer attached to the GitHub Release), superseding the initial `0.1.0`/`0.1.1`
+`llm-anthology` bootstrap. This document is the runbook for cutting every release and records
+the one-time registry bootstrap for reference.
 
 `.github/workflows/release.yml` does all three publishes. **You** do the tag and the
 Release; the workflow does the rest.
@@ -17,8 +17,8 @@ One commit produces three artifacts that share one version number:
 
 | artifact | where it goes | auth |
 |---|---|---|
-| `llm-anthology` wheel + sdist | PyPI | Trusted Publishing (OIDC), no stored token |
-| `llm-anthology` tarball | npm | OIDC once configured — **but see the first-publish problem** |
+| `agent-session-renderer` wheel + sdist | PyPI | Trusted Publishing (OIDC), no stored token |
+| `agent-session-renderer` tarball | npm | OIDC once configured — **but see the first-publish problem** |
 | `Agent Session Renderer_<v>_x64-setup.exe` | attached to the GitHub Release | `GITHUB_TOKEN` |
 
 Each one is built, then validated in a **tokenless** job (`permissions: {}`), then
@@ -47,9 +47,9 @@ enter **exactly**:
 
 | field | value |
 |---|---|
-| PyPI Project Name | `llm-anthology` |
+| PyPI Project Name | `agent-session-renderer` |
 | Owner | `Prekzursil` |
-| Repository name | `llm-anthology` |
+| Repository name | `agent-session-renderer` |
 | Workflow name | `release.yml` |
 | Environment name | `pypi` |
 
@@ -82,8 +82,8 @@ So the first release needs a token, and only the first:
    (Settings → Secrets and variables → Actions → New repository secret).
 3. Fire the release (Part 2). The `npm` job detects the secret and uses it; the log says
    `auth: NPM_TOKEN`.
-4. **Afterwards**, on <https://www.npmjs.com/package/llm-anthology/access>, configure the
-   trusted publisher: repository `Prekzursil/llm-anthology`, workflow file
+4. **Afterwards**, on <https://www.npmjs.com/package/agent-session-renderer/access>, configure the
+   trusted publisher: repository `Prekzursil/agent-session-renderer`, workflow file
    `release.yml` (the filename, including `.yml`, case-sensitive and exact). Leave the
    Environment field **blank** — the `npm` job deliberately declares no `environment:`,
    and a mismatch here is rejected.
@@ -256,15 +256,15 @@ Do not trust green jobs alone; check the registries.
 
 ```bash
 # PyPI: the version exists, and a clean install of it works
-curl -s https://pypi.org/pypi/llm-anthology/json | python -c "import json,sys;print(sorted(json.load(sys.stdin)['releases']))"
-pipx run --spec llm-anthology==0.1.0 llm-anthology demo /tmp/demo.html && head -c 15 /tmp/demo.html
+curl -s https://pypi.org/pypi/agent-session-renderer/json | python -c "import json,sys;print(sorted(json.load(sys.stdin)['releases']))"
+pipx run --spec agent-session-renderer==1.0.0 asr demo /tmp/demo.html && head -c 15 /tmp/demo.html
 
 # npm: the version exists, and provenance was attached
-npm view llm-anthology version
-npm view llm-anthology dist.attestations
+npm view agent-session-renderer version
+npm view agent-session-renderer dist.attestations
 
 # the installer is on the release, with its digest
-gh release view v0.1.0 --json assets -q '.assets[].name'
+gh release view v1.0.0 --json assets -q '.assets[].name'
 ```
 
 Then, on a machine that does **not** have Python or this package installed, download the

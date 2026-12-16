@@ -1,3 +1,3 @@
-"""llm-anthology: local, offline, faithful renderer for AI chat exports."""
+"""agent-session-renderer (`llm_anthology` compatibility namespace): local, offline renderer for AI sessions."""
 
-__version__ = "0.1.1"
+__version__ = "1.0.0"
