@@ -1500,7 +1500,7 @@ def export_agent_bundle(
 
     for kind, dest, content in targets:
         tmp_dest = dest.with_suffix(dest.suffix + ".tmp")
-        tmp_dest.write_text(content, encoding="utf-8", newline="\n")
+        tmp_dest.write_bytes(content.replace("\r\n", "\n").encode("utf-8"))
         os.replace(tmp_dest, dest)
         written[kind] = str(dest)
 
