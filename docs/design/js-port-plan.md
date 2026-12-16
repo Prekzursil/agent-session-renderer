@@ -1,6 +1,6 @@
 # JS/TypeScript Port Plan — llm-anthology
 
-**Status: DESIGN ONLY. Nothing here is built.** This document maps the Python implementation
+**Status: SHIPPED (archived design document — live implementation in `js/`).** This document maps the Python implementation
 (read in full, cited by `file:line`) to a TypeScript port, module by module, with library
 choices (all MIT/permissive), the tricky bits, and a test-parity strategy targeting
 **byte-for-byte behaviour on the security-critical paths** (sanitize, render_md copy surface,

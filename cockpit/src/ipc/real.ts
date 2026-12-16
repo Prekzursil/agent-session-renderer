@@ -26,6 +26,8 @@ import type {
   BuildParams,
   BuildStatus,
   Conversation,
+  ConversationListParams,
+  ConversationSummary,
   CorpusDiffDto,
   CorpusStats,
   CreateCorpusResult,
@@ -134,6 +136,9 @@ export const realIpc: IpcClient = {
   },
   conversationGet(id: string): Promise<Conversation> {
     return cmd<Conversation>("conversation_get", { id });
+  },
+  conversationList(params: ConversationListParams = {}): Promise<ConversationSummary[]> {
+    return cmd<ConversationSummary[]>("conversation_list", params);
   },
 
   // -- Phase-3 time-travel + export surface --------------------------------------

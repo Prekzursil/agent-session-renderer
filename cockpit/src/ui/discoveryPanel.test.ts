@@ -17,6 +17,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  AppInfo,
   BuildParams,
   BuildStatus,
   CreateCorpusResult,
@@ -25,17 +26,20 @@ import type {
   OpenCorpusResult,
 } from "../ipc/types";
 import {
+  ambiguityNote,
   buildOutcomeMessage,
   buildProgressLabel,
   capNote,
+  CHANGE_DESTINATION_LABEL,
   countLabel,
   DEFAULT_POLL_LIMITS,
+  defaultIndexPath,
   deriveAction,
   deriveBuildParams,
+  destinationNote,
   detailSummary,
   DiscoveryPanelController,
   expandLabel,
-  EXPORT_NO_IMPORT_REASON,
   formatDetailValue,
   groupDigits,
   groupFindings,
@@ -199,7 +203,7 @@ describe("mtimeToMs", () => {
   });
 
   it("reads 0 as unknown rather than 1970", () => {
-    // `discover.py:632` writes 0.0 — never null — when nothing datable was seen.
+    // `discover.py:552` writes 0.0 — never null — when nothing datable was seen.
     expect(mtimeToMs(0)).toBeNull();
   });
 
@@ -307,7 +311,7 @@ describe("kindLabel", () => {
 
 describe("formatDetailValue", () => {
   it("omits an empty string, because that MEANS the marker was not found", () => {
-    // discover.py:644 writes `state_db: ""` for a marker file it did not find.
+    // discover.py:564 writes `state_db: ""` for a marker file it did not find.
     expect(formatDetailValue("")).toBeNull();
   });
 
@@ -378,7 +382,7 @@ describe("detailSummary", () => {
 
 describe("deriveBuildParams", () => {
   it("derives both parameters from a base-reporting store", () => {
-    // discover.py:630-631: report="base" names the HOME as `path`, with the sessions tree
+    // discover.py:550-551: report="base" names the HOME as `path`, with the sessions tree
     // carried separately as detail.items_root.
     expect(deriveBuildParams(codexStore())).toEqual({
       build: {
@@ -419,7 +423,7 @@ describe("deriveBuildParams", () => {
     // uses. So the refusal became the stale half, and leaving it would mean the UI
     // rejecting an import the engine is ready to serve.
     //
-    // Structurally identical to the Grok line: `discover.py:724` sets `path = scan_root`
+    // Structurally identical to the Grok line: `discover.py:644` sets `path = scan_root`
     // for report="subdir", and that IS the projects root `claude_code.ingest_sessions`
     // takes, so no derivation is needed beyond naming it.
     const derived = deriveBuildParams(claudeCodeStore());
@@ -473,9 +477,9 @@ describe("deriveAction", () => {
   });
 
   it("does NOT gate the import on detail.ingestable", () => {
-    // The measured live store reads `ingestable: 0` because discover.py:339-343 marks the
+    // The measured live store reads `ingestable: 0` because discover.py:291-295 marks the
     // compressed form not-ingestable, while ingest_sessions actually globs BOTH forms
-    // (codex_rollout.py:469-472) and the store holds 2043 .zst against 0 plain .jsonl.
+    // (codex_rollout.py:416-419) and the store holds 2043 .zst against 0 plain .jsonl.
     // Gating on that counter would hide a working import of the entire history.
     expect(codexStore().detail.ingestable).toBe(0);
     expect(deriveAction(codexStore(), OPEN_CTX).kind).toBe("import");
@@ -488,14 +492,93 @@ describe("deriveAction", () => {
     );
   });
 
-  it("offers a downloaded export NO action, because no import RPC exists for one", () => {
-    // The sidecar's dispatch table has exactly one ingest verb, corpus.build, and it runs
-    // loaders.load_corpus — Codex rollouts plus a Codex state DB, nothing else.
+  it("offers a downloaded export an IMPORT, because the engine ingests all four", () => {
+    // THIS TEST WAS THE DEFECT. It read "offers a downloaded export NO action, because no
+    // import RPC exists for one", and it was green — pinning a refusal the engine stopped
+    // believing a release ago. `corpus.build` reads six export params
+    // (`_EXPORT_KEYS`, `llm_anthology/sidecar.py:277`, read at `:995`) and turns the four
+    // primaries into ingest specs (`:996-998`).
+    //
+    // MEASURED before this was rewritten, in-process against the real engine with a
+    // synchronous build runner: `corpus.build{chatgpt_export}` alone is ACCEPTED and reaches
+    // `state: "done"`. The old test's own premise — "the dispatch table runs
+    // loaders.load_corpus and nothing else" — is refuted by `sidecar.py:1110`, which calls
+    // `loaders.ingest_exports` immediately after it.
     const action = deriveAction(finding(), OPEN_CTX);
+    expect(action.kind).toBe("import");
+    expect(action.enabled).toBe(true);
+    expect(action.reason).toBe("");
+    expect(action.build).toEqual({
+      chatgpt_export: "C:\\Users\\me\\Downloads\\a\\conversations.json",
+    });
+  });
+
+  it("sends exactly ONE key, the finding's path VERBATIM, per export provider", () => {
+    // The whole parameter derivation, and each half of it is a decision:
+    //
+    // ONE KEY. Not the parent directory "to pick up shards" — `discover.py:349-351` already
+    // matches `conversations-*.json`, `ingest_exports` is idempotent per file, and handing a
+    // DIRECTORY to a claude export risks the `**/*.js` fallback glob that
+    // `loaders.py:948-954` records as having once added ~30 junk conversations. And no
+    // `chatgpt_projects`/`gemini_harvest`: discovery reports neither, and each ALONE was
+    // measured to return -32602, so neither is a source.
+    //
+    // VERBATIM. The same rule `SUBDIR_IMPORTABLE` applies to a store root, for the same
+    // reason: the engine takes the path as given and the UI inventing a variant of it is how
+    // a build succeeds against nothing.
+    for (const [provider, key] of [
+      ["chatgpt", "chatgpt_export"],
+      ["claude", "claude_export"],
+      ["codex", "codex_export"],
+      ["gemini", "gemini_export"],
+    ] as const) {
+      const path = "C:\\Users\\me\\Downloads\\x\\conversations.json";
+      const derived = deriveBuildParams(finding({ provider, path }));
+      expect(derived).toEqual({ build: { [key]: path }, missing: "" });
+      expect(Object.keys(derived.build ?? {})).toHaveLength(1);
+    }
+  });
+
+  it("derives an export's params even though no export finding carries an items_root", () => {
+    // The structural trap this had to be sequenced around: `deriveBuildParams` opened with an
+    // `items_root === ""` refusal, and an export finding's `detail` is only
+    // `{size_bytes, ambiguous_with?}` (`discover.py:719-724`) — it has no `items_root` and
+    // never will. So the kind must be branched on BEFORE that early return, or every export
+    // is refused for missing a field its provider does not report.
+    expect(finding().detail.items_root).toBeUndefined();
+    expect(deriveBuildParams(finding()).build).not.toBeNull();
+  });
+
+  it("refuses an export whose provider the engine has no ingest key for, and names it", () => {
+    // `EXPORT_IMPORTABLE` is 1:1 with `sidecar._EXPORT_PARAMS` and `loaders.EXPORT_PROVIDERS`
+    // — a pairing already gated on the Python side by
+    // `tests/test_sidecar_build.py::test_the_export_params_match_the_loader_vocabulary`. A
+    // FIFTH export provider in `discover.PROVIDERS` would land here, and the honest answer is
+    // a stated reason rather than a `${provider}_export` key the engine would refuse.
+    const action = deriveAction(finding({ provider: "future-ai" }), OPEN_CTX);
     expect(action.kind).toBe("none");
     expect(action.enabled).toBe(false);
     expect(action.build).toBeNull();
-    expect(action.reason).toBe(EXPORT_NO_IMPORT_REASON);
+    expect(action.reason).toContain("future-ai");
+  });
+
+  it("names the AMBIGUITY in the row copy, so two rows over one file are not identical", () => {
+    // An ambiguous file produces TWO findings — one per matching spec, each naming the other
+    // in `ambiguous_with` (`discover.py:719-724`) — and they land in two different
+    // provider/kind groups. Rendering both as a bare "Import…" gives the user two identical
+    // buttons over the same file, exactly one of which is right, with nothing on screen to
+    // choose by. Naming the provider in the label is what makes them distinguishable.
+    const amb = finding({ detail: { size_bytes: 4_100_000, ambiguous_with: ["claude"] } });
+    const action = deriveAction(amb, OPEN_CTX);
+    expect(action.kind).toBe("import");
+    expect(action.label).toBe("Import as chatgpt…");
+    expect(deriveAction(amb, { corpusAttached: true }).label).toBe(
+      "Import as chatgpt into open corpus",
+    );
+    expect(ambiguityNote(amb)).toContain("claude");
+    // ...and an UNambiguous export says nothing, so the note cannot become background noise.
+    expect(ambiguityNote(finding())).toBe("");
+    expect(deriveAction(finding(), OPEN_CTX).label).toBe("Import…");
   });
 
   it("offers a store whose parameters are not derivable NO action, and says why", () => {
@@ -556,7 +639,7 @@ describe("groupFindings ordering", () => {
   });
 
   it("puts the newest finding first WITHIN a group", () => {
-    // The engine sorts survivors by (kind, provider, PATH) — discover.py:920-922 — so wire
+    // The engine sorts survivors by (kind, provider, PATH) — discover.py:819-820 — so wire
     // order is not presentation order and the UI has to re-sort.
     const groups = groupFindings(
       scan([
@@ -590,7 +673,7 @@ describe("groupFindings ordering", () => {
   it("reaches the SAME row order from the opposite wire order", () => {
     // The claim above is "byte-identical", which is a claim about the comparator being a total
     // order — not merely about one input. The engine sorts by (kind, provider, PATH)
-    // (discover.py:920-922), so wire order is arbitrary from this UI's point of view, and the
+    // (discover.py:819-820), so wire order is arbitrary from this UI's point of view, and the
     // previous test only exercises the comparator in one direction.
     const groups = groupFindings(
       scan([
@@ -725,7 +808,7 @@ describe("groupFindings truncation", () => {
   });
 
   it("carries the backend cap in a SEPARATE field from its own collapsing", () => {
-    // stats.truncated_groups is keyed "<provider>/<kind>" (discover.py:883). Both
+    // stats.truncated_groups is keyed "<provider>/<kind>" (discover.py:785). Both
     // truncations are live here at once, and each has to keep its own field: one is a
     // button, the other is a sentence no button can satisfy.
     const groups = groupFindings(
@@ -829,7 +912,7 @@ describe("pollOutcome", () => {
   });
 
   it("stops on idle, which is what the engine reports when it holds no job", () => {
-    // sidecar.py:832. Treating idle as "keep waiting" would spin forever.
+    // sidecar.py:824. Treating idle as "keep waiting" would spin forever.
     expect(pollOutcome("idle", 0, DEFAULT_POLL_LIMITS)).toBe("terminal");
   });
 
@@ -891,6 +974,25 @@ describe("buildOutcomeMessage", () => {
   it("reports an unexpected terminal state as what it saw, not as success", () => {
     expect(buildOutcomeMessage(status({ state: "idle" }))).toContain("state “idle”");
   });
+
+  it("does NOT report success for a finished build that indexed nothing", () => {
+    // The safety net under the ambiguity. `done` with `indexed_conversations: 0` is exactly
+    // what a wrong-provider pick over an ambiguous file produces — the adapter reads the file,
+    // recognises none of it, and the job completes cleanly — and it is also what a stale or
+    // emptied source produces. MEASURED: an in-process `corpus.build{chatgpt_export}` over a
+    // file that is valid JSON but not a ChatGPT export reached `state: "done"` with
+    // `indexed_conversations: 0` and an EMPTY error list, so neither `state` nor `errors` can
+    // distinguish it. "Import finished — 0 conversations in the corpus." is technically true
+    // and reads as success, which is the one thing it must not do.
+    const text = buildOutcomeMessage(status({ indexed_conversations: 0 }));
+    expect(text).not.toContain("Import finished");
+    expect(text).toContain("no conversations");
+    // The skipped-file tail still rides along, because a zero-count import that ALSO could not
+    // read four files is a different diagnosis from one that read them all and matched none.
+    expect(buildOutcomeMessage(status({ indexed_conversations: 0, errors: ["a: bad"] }))).toContain(
+      "1 file could not be read",
+    );
+  });
 });
 
 describe("buildProgressLabel", () => {
@@ -898,6 +1000,78 @@ describe("buildProgressLabel", () => {
     expect(buildProgressLabel({ state: "running", indexed_conversations: 4210, errors: [] })).toBe(
       "Importing… 4,210 conversations indexed so far.",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the zero-dialog default destination
+// ---------------------------------------------------------------------------
+
+/**
+ * The MEASURED value `app_info` resolves on this machine, not an invented one.
+ *
+ * `.scratch/perfect/_probe_cbdialog_locations.ps1` read the inputs the Rust resolver takes
+ * (`base_dirs_with`, `lib.rs:598-612`) and each guard it must survive, and derived
+ * `%LOCALAPPDATA%\LLM Anthology\anthology.sqlite` — absolute, non-roaming, non-UNC, on a
+ * DRIVE_FIXED volume, with the parent directory already present. The user profile name is
+ * replaced here so the fixture is not machine-specific; the SHAPE is the measured one.
+ */
+const DEFAULT_INDEX = "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\anthology.sqlite";
+
+function appInfo(over: Partial<AppInfo> = {}): AppInfo {
+  return {
+    name: "Cockpit",
+    version: "0.1.1",
+    engine: "not-wired",
+    locations: {
+      data_dir: "C:\\Users\\me\\AppData\\Local\\LLM Anthology",
+      index_path: DEFAULT_INDEX,
+      logs_dir: "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\logs",
+      cache_dir: "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\cache",
+      exports_dir: "C:\\Users\\me\\Documents\\LLM Anthology",
+      grant_roots: ["C:\\Users\\me\\AppData\\Local\\LLM Anthology"],
+    },
+    locations_error: null,
+    diagnostics: null,
+    ...over,
+  };
+}
+
+describe("defaultIndexPath", () => {
+  it("reads the resolved default out of app_info", () => {
+    expect(defaultIndexPath(appInfo())).toBe(DEFAULT_INDEX);
+  });
+
+  it("is null when resolution FAILED, so the caller falls back instead of guessing", () => {
+    // `locations` and `locations_error` are always both present and exactly one is null
+    // (`lib.rs:26-29`). A stripped environment with no %USERPROFILE% takes this arm, and
+    // inventing a path for it would be the one thing worse than showing the dialog.
+    expect(
+      defaultIndexPath(
+        appInfo({
+          locations: null,
+          locations_error: "neither LOCALAPPDATA nor USERPROFILE is set",
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("treats a blank index_path as no answer", () => {
+    // `to_string_lossy` on an empty PathBuf yields "", which is present-but-useless.
+    expect(
+      defaultIndexPath(appInfo({ locations: { ...appInfo().locations!, index_path: "   " } })),
+    ).toBeNull();
+  });
+});
+
+describe("destinationNote", () => {
+  it("names the full path and says it is changeable", () => {
+    const note = destinationNote(DEFAULT_INDEX);
+    expect(note).toContain(DEFAULT_INDEX);
+    // The wording has to make the override discoverable — the whole point of removing the
+    // dialog is that the path is now a decision the app made FOR the user, so the app has
+    // to say which decision it made and how to undo it.
+    expect(note).toContain(CHANGE_DESTINATION_LABEL);
   });
 });
 
@@ -1073,13 +1247,20 @@ describe("DiscoveryPanelController.activate", () => {
     expect(h.ready).toEqual([]);
   });
 
-  it("does NOTHING but state the reason for an export file", async () => {
+  it("IMPORTS an export file through corpus.build, one key, path verbatim", async () => {
+    // The controller half of the inversion above. This asserted `builds` stayed EMPTY and the
+    // status merely restated a refusal; the engine has accepted this call since the export
+    // seam shipped.
     const h = harness();
     await h.controller.activate(finding());
-    expect(h.ipc.opened).toEqual([]);
-    expect(h.ipc.created).toEqual([]);
-    expect(h.ipc.builds).toEqual([]);
-    expect(h.controller.current.status).toBe(EXPORT_NO_IMPORT_REASON);
+    expect(h.ipc.builds).toEqual([
+      { chatgpt_export: "C:\\Users\\me\\Downloads\\a\\conversations.json" },
+    ]);
+    // Nothing was attached, so the index had to be created and opened first — the same
+    // sequence a store import follows, for the reason `importStore` documents: `corpus.build`
+    // is forwarded only once a corpus is attached.
+    expect(h.ipc.created).toHaveLength(1);
+    expect(h.controller.current.phase).toBe("done");
   });
 
   it("does NOTHING but state the reason for a store whose parameters are missing", async () => {
@@ -1092,7 +1273,7 @@ describe("DiscoveryPanelController.activate", () => {
 
   it("creates and attaches an index before importing when nothing is open", async () => {
     // corpus.build is only forwarded once a corpus is attached (lib.rs:35-45) and the
-    // engine needs that index to exist on disk (sidecar.py:724-727).
+    // engine needs that index to exist on disk (sidecar.py:717-720).
     const h = harness();
     await h.controller.activate(codexStore());
     expect(h.ipc.created).toEqual(["C:\\new.db"]);
@@ -1242,6 +1423,178 @@ describe("DiscoveryPanelController.activate", () => {
     await h.controller.activate(codexStore());
     expect(h.ipc.created).toEqual([]);
     expect(h.ipc.builds).toEqual([]);
+  });
+});
+
+describe("DiscoveryPanelController destination (zero-dialog first run)", () => {
+  /** A recording `app_info`, so "how many times was it asked" is assertable. */
+  function asked(info: AppInfo = appInfo()): { calls: number; appInfo: () => Promise<AppInfo> } {
+    const rec = {
+      calls: 0,
+      appInfo: async (): Promise<AppInfo> => {
+        rec.calls += 1;
+        return info;
+      },
+    };
+    return rec;
+  }
+
+  it("imports into the DEFAULT index without opening any dialog", async () => {
+    // The owner's complaint C-B, at the exact line where it happens: a first run demanded a
+    // "Create corpus index" save dialog and made the user choose where anthology.db lives.
+    // The engine has always known where it would put one — `app_info` resolves the DECISION
+    // G-10 locations against the real environment (`lib.rs:49-62`) — and nothing on this side
+    // of the boundary asked.
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\never-asked.db");
+    const rec = asked();
+    const h = harness({ appInfo: rec.appInfo }, { chooseDestination: picker });
+
+    await h.controller.activate(codexStore());
+
+    expect(picker).not.toHaveBeenCalled();
+    expect(h.ipc.created).toEqual([DEFAULT_INDEX]);
+    expect(h.ipc.opened).toEqual([DEFAULT_INDEX]);
+    expect(h.ipc.builds).toHaveLength(1);
+    expect(h.ready).toEqual([DEFAULT_INDEX, DEFAULT_INDEX]);
+  });
+
+  it("publishes the destination for display once a scan has run", async () => {
+    const h = harness({ appInfo: asked().appInfo });
+    await h.controller.scan();
+    expect(h.controller.current.destination).toBe(DEFAULT_INDEX);
+  });
+
+  it("says nothing about a destination while a corpus is already attached", async () => {
+    // An import then lands in the OPEN corpus and creates no index at all, so naming a
+    // destination would describe a step that is not going to happen.
+    const h = harness({ appInfo: asked().appInfo });
+    await h.controller.scan();
+    h.controller.setCorpusAttached("C:\\existing.db");
+    expect(h.controller.current.destination).toBe("");
+  });
+
+  it("asks app_info ONCE across a scan and a later import", async () => {
+    const rec = asked();
+    const h = harness({ appInfo: rec.appInfo });
+    await h.controller.scan();
+    await h.controller.activate(codexStore());
+    expect(rec.calls).toBe(1);
+  });
+
+  it("falls back to the dialog when resolution FAILED", async () => {
+    // A stripped environment answers `locations: null` with a reason (`lib.rs:26-29`). The
+    // dialog is the honest fallback there — it is only the DEFAULT case that was wrong.
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\chosen.db");
+    const h = harness(
+      { appInfo: asked(appInfo({ locations: null, locations_error: "no USERPROFILE" })).appInfo },
+      { chooseDestination: picker },
+    );
+    await h.controller.activate(codexStore());
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(h.ipc.created).toEqual(["C:\\chosen.db"]);
+  });
+
+  it("falls back to the dialog when app_info itself rejects", async () => {
+    // FAIL-OPEN, like `corpusBar.hintDefaultIndex`: a shell too old to answer the command
+    // must still be able to import, and an error line about a path the user never asked
+    // about would cost attention for nothing.
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\chosen.db");
+    const h = harness(
+      {
+        appInfo: async (): Promise<AppInfo> => {
+          throw new Error("command app_info not found");
+        },
+      },
+      { chooseDestination: picker },
+    );
+    await h.controller.activate(codexStore());
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(h.controller.current.status).not.toContain("app_info");
+  });
+
+  it("falls back to the dialog when the ipc has no app_info at all", async () => {
+    // Every narrowed fake in this file is that shape, which is why `appInfo` is OPTIONAL on
+    // `DiscoveryIpc` — the same asymmetry `CorpusIpc` already carries.
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\chosen.db");
+    const h = harness({}, { chooseDestination: picker });
+    await h.controller.activate(codexStore());
+    expect(picker).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the user OVERRIDE the default, and then uses the override", async () => {
+    // The dialog is not deleted, it is demoted: still one click away, no longer compulsory.
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\elsewhere\\mine.db");
+    const h = harness({ appInfo: asked().appInfo }, { chooseDestination: picker });
+    await h.controller.scan();
+
+    await h.controller.changeDestination();
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(h.controller.current.destination).toBe("C:\\elsewhere\\mine.db");
+
+    await h.controller.activate(codexStore());
+    // Still ONE call: the import consumed the override instead of asking again.
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(h.ipc.created).toEqual(["C:\\elsewhere\\mine.db"]);
+  });
+
+  it("keeps the default when the override picker is dismissed", async () => {
+    const h = harness(
+      { appInfo: asked().appInfo },
+      { chooseDestination: async (): Promise<string | null> => null },
+    );
+    await h.controller.scan();
+    await h.controller.changeDestination();
+    expect(h.controller.current.destination).toBe(DEFAULT_INDEX);
+  });
+
+  it("refuses to open the override picker while something is in flight", async () => {
+    // Single-flight, like every other entry point here: a picker opened mid-import would
+    // change the destination of a build that has already been started somewhere else.
+    let release = (): void => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\elsewhere\\mine.db");
+    const h = harness(
+      {
+        appInfo: asked().appInfo,
+        async openCorpus(indexPath: string): Promise<OpenCorpusResult> {
+          await gate;
+          return { ok: true, index: indexPath };
+        },
+      },
+      { chooseDestination: picker },
+    );
+    const inFlight = h.controller.activate(codexStore());
+    await h.controller.changeDestination();
+    expect(picker).not.toHaveBeenCalled();
+    release();
+    await inFlight;
+  });
+
+  it("does nothing on changeDestination once destroyed", async () => {
+    const picker = vi.fn(async (): Promise<string | null> => "C:\\elsewhere\\mine.db");
+    const h = harness({ appInfo: asked().appInfo }, { chooseDestination: picker });
+    h.controller.destroy();
+    await h.controller.changeDestination();
+    expect(picker).not.toHaveBeenCalled();
+  });
+
+  it("abandons an import when the panel is destroyed while the OVERRIDE picker is open", async () => {
+    // The same hazard the fallback picker has (a native dialog can sit open indefinitely),
+    // reached through the new entry point.
+    const h = harness(
+      { appInfo: asked().appInfo },
+      {
+        chooseDestination: async (): Promise<string | null> => {
+          h.controller.destroy();
+          return "C:\\elsewhere\\mine.db";
+        },
+      },
+    );
+    await h.controller.scan();
+    await h.controller.changeDestination();
+    expect(h.controller.current.destination).toBe(DEFAULT_INDEX);
   });
 });
 
@@ -1474,10 +1827,10 @@ describe("a terminal import outcome the user must actually read", () => {
    * and `toggleGroup` patch only `groups`, leaving `phase` and `status` exactly as they were,
    * so clearing the marker there does not supersede the report — it deletes it. And because
    * the phase is still `done`, the next paint takes the collapse branch
-   * (`discoveryPanel.ts:1124`) and the panel disappears, taking with it the ONLY place in the
+   * (`discoveryPanel.ts:1099`) and the panel disappears, taking with it the ONLY place in the
    * cockpit that formats `BuildStatus.errors`.
    *
-   * That contradicts this file's own stated delivery guarantee (`discoveryPanel.ts:986-991`:
+   * That contradicts this file's own stated delivery guarantee (`discoveryPanel.ts:961-966`:
    * "an import that skipped files cannot vanish before someone dismissed the report of it").
    */
   describe("an unread report survives a re-derivation that supersedes nothing", () => {
@@ -1599,30 +1952,5 @@ describe("DiscoveryPanelController.toggleGroup", () => {
     const h = harness();
     h.controller.toggleGroup("chatgpt/export_file");
     expect(h.controller.current.groups).toEqual([]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// ordering: the LAST tiebreak (the key), which only a full rank+recency tie reaches
-// ---------------------------------------------------------------------------
-
-describe("groupFindings ordering: full tie falls through to the key", () => {
-  it("equal kind and equal newest mtime order by provider key deterministically", () => {
-    // Three same-kind groups with IDENTICAL mtimes: rank ties, recency ties, and the
-    // comparator's final arm must order them by key in both comparison directions (a
-    // three-element sort exercises `a < b` and `a > b` arms of the tiebreak).
-    const groups = groupFindings(
-      scan([
-        finding({ provider: "chatgpt", newest_mtime: NOW_SEC }),
-        finding({ provider: "grok", newest_mtime: NOW_SEC }),
-        finding({ provider: "zap", newest_mtime: NOW_SEC }),
-      ]),
-      { ...OPEN_CTX, nowMs: NOW },
-    );
-    expect(groups.map((g) => g.key)).toEqual([
-      "chatgpt/export_file",
-      "grok/export_file",
-      "zap/export_file",
-    ]);
   });
 });

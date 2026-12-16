@@ -395,3 +395,13 @@ config.
 
 Do **not** add a second `-q`: `pyproject.toml`'s `addopts` already carries one, and `-qq`
 suppresses the pass/fail summary line, which reads as a broken suite.
+
+## Polyglot `csir/1.0` Multi-Harness Bridge (`llm_anthology/csir_v2.py`)
+
+`llm_anthology/csir_v2.py` extends the archive surface to multi-harness coding-agent
+transcripts (`codex`, `claude-code`, `antigravity`, `opencode`, `cursor`) through a
+canonical `csir/1.0` schema (`session_to_csir`, `csir_to_conversation`), deterministic
+SHA-256 content addressing (`csir_sha256`), and a CSP-locked polyglot HTML Time-Machine
+(`render_polyglot_html` / `extract_csir_from_polyglot_html`) that embeds the canonical JSON
+inside an inert `<script id="csir-canonical-ir" type="application/vnd.csir+json">` block for
+lossless round-trip extraction via stdlib `html.parser`.

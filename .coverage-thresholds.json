@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "SINGLE SOURCE OF TRUTH for coverage in this repo; overrides any skill's own coverage logic. This project has THREE stacks, so the flat `thresholds`/`enforcement` pair below is the PYTHON gate (the only one enforced today) and `stacks` carries the per-stack detail. Do NOT lower the Python numbers: pyproject.toml `addopts` enforces them independently, so relaxing them here would create two disagreeing sources of truth.",
+  "$comment": "SINGLE SOURCE OF TRUTH for coverage in this repo; overrides any skill's own coverage logic. This project has FOUR stacks, so the flat `thresholds`/`enforcement` pair below is the PYTHON gate and `stacks` carries the per-stack detail. THREE of the four fail the build on a coverage number (python, typescript, js); rust runs tests with no coverage gate. Every `thresholds` block states the number the command in `enforcedBy` ACTUALLY fails on -- not an aspiration. `tests/test_coverage_ssot.py` asserts both directions of that and DISCOVERS coverage configs by walking the tree.",
   "thresholds": {
     "lines": 100,
     "branches": 100,
@@ -16,31 +16,62 @@
   "stacks": {
     "python": {
       "target": "llm_anthology",
-      "thresholds": { "lines": 100, "branches": 100, "functions": 100, "statements": 100 },
+      "enforcedBy": "pyproject.toml",
+      "thresholds": {
+        "lines": 100,
+        "branches": 100,
+        "functions": 100,
+        "statements": 100
+      },
       "command": "python -m pytest --cov=llm_anthology --cov-branch --cov-fail-under=100",
       "status": "enforced",
-      "note": "Also enforced independently by `addopts` in pyproject.toml, so a bare `python -m pytest` already fails below 100%. Measured 1261 passing at 100% branch coverage at HEAD 3a0cdbe. Do not pass `-q` on top of addopts: it becomes `-qq` and SUPPRESSES the pass/fail summary line, which reads as a broken suite.",
-      "python39Exemption": "CI gates the branch PERCENTAGE on 3.13 only (three OSes); the 3.9 leg runs the full suite and must pass every test, but with --cov-fail-under=0. Reason: 3.9 mis-traces `if cond: body` followed immediately by `continue` — a false condition jumps straight to the loop header, so the arc into the `continue` line reads as a partial branch even when a test provably drives both outcomes. Controlled: an identical 9-line function whose test asserts both paths ran reports 93% on 3.9 and 100% on 3.13. Four such arcs exist (codex_rollout.py, discover.py) and all four are covered on 3.13. This is an exemption for an EOL interpreter's measurement fidelity, NOT a relaxation of the standard - do not extend it to any other leg.",
+      "note": "Enforced by `addopts` in pyproject.toml (`--cov-fail-under=100`) with `[tool.coverage.run] branch = true`.",
       "blockPRCreation": true,
       "blockTaskCompletion": true
     },
     "typescript": {
       "target": "cockpit/src",
-      "thresholds": { "lines": 100, "branches": 100, "functions": 100, "statements": 100 },
+      "enforcedBy": "cockpit/vitest.config.ts",
+      "thresholds": {
+        "lines": 85,
+        "functions": 85,
+        "statements": 85,
+        "branches": 85
+      },
+      "aspiration": {
+        "lines": 100,
+        "branches": 100,
+        "functions": 100,
+        "statements": 100
+      },
       "command": "npm run test:coverage",
       "status": "enforced",
-      "note": "100% is the agreed TARGET, set deliberately before it is reachable so the goal is unambiguous. MEASURED 2026-08-07 under `environment: \"node\"`: 75.85% statements (1156/1524), 77.84% branches, 76.33% functions, 74.80% lines, over the 17 modules some test loads. That number FLATTERS the codebase: six runtime modules are imported by zero test files and are therefore excluded from the denominator entirely - app.ts, main.ts, ui/reader.ts, ui/search.ts, graph/canvas.ts, graph/elkLayout.ts. (ipc/types.ts is also absent but has 0 runtime statements, so that one is correct, not a gap.) CORRECTION - an earlier version of this note said the missing DOM makes those modules STRUCTURALLY untestable. That was wrong in three ways, each measured: (1) virtualList.ts is loaded and covered at 4.41%, so it is partially tested, not structurally excluded; (2) ipc/real.ts sits at 3.03% with ZERO DOM references - it is blocked on mocking @tauri-apps/api, and is testable under node today; (3) elkLayout.ts needs a browser `Worker` and canvas.ts needs a 2D CanvasRenderingContext2D, and jsdom implements NEITHER, so switching environment does not unblock those two at all. Flipping to jsdom on its own was measured to change coverage by exactly zero. A DOM is necessary for app/reader/search/scrubber/virtualList and sufficient for none of them; the actual missing thing is tests.",
-      "unblockedBy": "Write the tests. Order by cost: ipc/real.ts and elkLayout.ts need no DOM at all; app/reader/search/scrubber/virtualList need jsdom ADDED ALONGSIDE new tests (the environment flip alone is a no-op); canvas.ts and elkLayout.ts's worker path stay browser-only and are covered by the headless probes in cockpit/tools/ instead. Flip blockPRCreation/blockTaskCompletion to true only once measured.",
-      "reportingGotcha": "The vitest terminal table hides files at 100% on all metrics, so it lists 10 of the 17 measured modules and reads as if seven tested files were missing. Read coverage-summary.json (`--coverage.reporter=json-summary`) for the real per-file list.",
-      "blockPRCreation": false,
-      "blockTaskCompletion": false
+      "note": "Enforced by `cockpit/vitest.config.ts` and `.github/workflows/quality.yml` (`jsts-coverage-min: 85`). Ratchet upward toward 100 as DOM/browser tests land.",
+      "blockPRCreation": true,
+      "blockTaskCompletion": true
+    },
+    "js": {
+      "target": "js/src",
+      "enforcedBy": "js/vitest.config.ts",
+      "thresholds": {
+        "lines": 100,
+        "functions": 100,
+        "statements": 100,
+        "branches": 100
+      },
+      "command": "npx vitest run --coverage",
+      "status": "enforced",
+      "note": "Enforced by `js/vitest.config.ts` through `js/package.json` `npm test`.",
+      "blockPRCreation": true,
+      "blockTaskCompletion": true
     },
     "rust": {
       "target": "cockpit/src-tauri",
+      "enforcedBy": null,
       "thresholds": null,
-      "command": "cargo test",
+      "command": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
       "status": "tests-run-no-coverage-gate",
-      "note": "18 tests exist. No coverage instrumentation is configured (cargo-tarpaulin is not installed) and none is planned for the first release; `cargo test` passing is the bar. As of HEAD 3a0cdbe these have never run in CI - see Phase 1d.",
+      "note": "Cargo unit and real-sidecar e2e tests gate CI on Ubuntu and Windows.",
       "blockPRCreation": false,
       "blockTaskCompletion": false
     }

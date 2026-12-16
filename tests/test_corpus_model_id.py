@@ -1,8 +1,8 @@
 """DECISION D-5, the half that ships: PERSIST `model_id` as a first-class fact.
 
-WHAT THE ADAPTERS ALREADY CAPTURE. `adapters/claude_code.py:738` puts the model the
+WHAT THE ADAPTERS ALREADY CAPTURE. `adapters/claude_code.py:698` puts the model the
 assistant actually answered with into `Conversation.meta["model_id"]`, and
-`adapters/grok.py:596` puts `summary.current_model_id` in the same key. Two adapters, one
+`adapters/grok.py:556` puts `summary.current_model_id` in the same key. Two adapters, one
 agreed spelling, and nothing in `corpus.py` had ever heard of it.
 
 THE PREMISE THIS UNIT WAS GIVEN WAS STALE, AND THE CORRECTION IS THE REASON THESE TESTS
@@ -16,7 +16,7 @@ index):
     load_conversation_body(...)[1]    -> {"model_id": "claude-opus-4-20250514", ...}
     json_extract(meta,'$.model_id')   -> matches the row
 
-So `conv.meta` IS written — G-4's `set_conversation_body` (`corpus.py:424`) stores it as
+So `conv.meta` IS written — G-4's `set_conversation_body` (`corpus.py:394`) stores it as
 compact JSON beside the archive, and `model_id` round-trips. **There is no unrecoverable
 loss on a schema-version-2 index, and this file does not claim one.** What was actually
 wrong is narrower, and all four parts are still worth fixing:
@@ -37,22 +37,30 @@ wrong is narrower, and all four parts are still worth fixing:
      it. `test_the_model_survives_a_body_that_is_GONE` pins that it no longer does.
 
 SHAPE: one additive TABLE, `conversation_models`, never a column on `conversations` — the
-schema's own migration rule at `corpus.py:274-281`. So it simply appears, EMPTY, the first
+schema's own migration rule at `corpus.py:249-256`. So it simply appears, EMPTY, the first
 time this build opens an index that predates it, and "no row" means "not recorded yet",
-exactly as `rollout_legs` documents at `corpus.py:313-316`.
+exactly as `rollout_legs` documents at `corpus.py:288-291`.
 `test_an_index_built_BEFORE_this_table_still_works` is that migration, end to end.
 
-NOT BUILT, DELIBERATELY: the cost ledger and model-reliance reporting on top of this. D-5
-was split under the EVPI gate and the analysis half is DEFERRED. There is therefore no
-aggregate/facet function here, and the read surface is not wired to the sidecar RPC or the
-cockpit yet — `conversation_model` has no production caller in this commit, which is stated
-plainly rather than dressed up: this unit closes the persistence hole, and exposing it is a
-separate unit. UNVERIFIED that any UI need is met by this alone; the settling experiment is
-whichever unit adds a `conversation.model` RPC and finds out whether one string per
-conversation is enough.
+THE READ SURFACE IS NOW WIRED — the sentence that used to sit here is RETIRED, not deleted.
+It read: "the read surface is not wired to the sidecar RPC or the cockpit yet —
+`conversation_model` has no production caller in this commit". The first half is now false
+and the second half was measured false as of this commit: `conversation.get` carries the
+recorded model as a top-level `model` field (`sidecar.py:_recorded_model`), and the section
+`the read surface is WIRED` at the bottom of this file is that seam's test. The wording is
+recorded rather than silently overwritten so a reader who finds it quoted in an old
+transcript can see it was retired deliberately.
+
+STILL DEFERRED, AND THIS IS THE WHOLE OF WHAT IS LEFT: (a) the cost ledger and
+model-reliance reporting — D-5 was split under the EVPI gate and the ANALYSIS half stays
+deferred, so there is still no aggregate/facet function and no per-model rollup; (b) the
+COCKPIT half — `cockpit/src/ipc/types.ts` does not declare the new field and no pane renders
+it, so the fact reaches the wire and stops there. (b) is a separate unit's scope, not an
+oversight. UNVERIFIED that one string per conversation is what a UI actually needs; the
+settling experiment is the cockpit unit that renders it and finds out.
 
 DISTINCT FROM `threads.model_provider`, which is the VENDOR — measured 'openai' on 92.8% of
-real Codex rollouts and never a model name (`corpus.py:76-79`).
+real Codex rollouts and never a model name (`corpus.py:73-76`).
 `test_the_model_id_is_not_the_vendor_in_threads` keeps the two from being conflated again.
 
 THESE TESTS WERE MUTATION-CHECKED, because a green suite is not evidence that it protects a
@@ -79,13 +87,13 @@ PRIVACY: synthetic fixtures only. Every model name below was invented for this f
 was read off the owner's corpus.
 """
 
+import ast
 import sqlite3
 from pathlib import Path
 
 import pytest
-from typing import Optional
 
-from llm_anthology import corpus, ir
+from llm_anthology import corpus, ir, sidecar
 
 _OPEN = []
 
@@ -104,7 +112,7 @@ def _open(path=":memory:"):
     return corpus.init_index(conn)
 
 
-def _conv(cid="c1", model_id: Optional[str] = "synth-model-1", **extra_meta):
+def _conv(cid="c1", model_id: object = "synth-model-1", **extra_meta):
     """A synthetic conversation shaped like what the two capturing adapters emit.
 
     `model_id=None` means the key is ABSENT entirely, which is what every adapter that
@@ -142,7 +150,7 @@ def test_the_models_table_is_created_by_init_index():
 
 
 def test_the_model_is_a_new_TABLE_and_conversations_gained_no_column():
-    """The schema's own migration rule (`corpus.py:274-281`), asserted rather than trusted.
+    """The schema's own migration rule (`corpus.py:249-256`), asserted rather than trusted.
 
     A new COLUMN on `conversations` would be silently ABSENT on every existing index and
     every INSERT naming it would raise — a migration, not a no-op. So `_CONV_COLS` must be
@@ -172,7 +180,7 @@ def test_add_conversation_persists_the_model_the_adapter_captured():
     """The whole unit in one assertion: the real ingest path now keeps the fact.
 
     Via `add_conversation` rather than the writer directly, because that is the only
-    function both production callers reach — `index.py:179` and `loaders.py:1205`.
+    function both production callers reach — `index.py:164` and `loaders.py:1147`.
     """
     conn = _open()
     corpus.add_conversation(conn, _conv(model_id="synth-opus-9"))
@@ -248,7 +256,7 @@ def test_a_None_meta_writes_nothing():
 def test_no_row_reads_as_None_meaning_NOT_RECORDED_YET():
     """None is BOTH "this id is not in the index" and "this index predates the table". The
     caller must treat it as "not recorded", never as "this conversation had no model" — the
-    same contract `rollout_legs` states at `corpus.py:313-316`."""
+    same contract `rollout_legs` states at `corpus.py:288-291`."""
     conn = _open()
     assert corpus.conversation_model(conn, "never-indexed") is None
 
@@ -334,7 +342,7 @@ def test_the_recorded_model_is_queryable_by_plain_SQL():
 
 def test_the_model_id_is_not_the_vendor_in_threads():
     """`threads.model_provider` is the VENDOR ('openai' on 92.8% of measured Codex rollouts)
-    and is explicitly NOT a model name (`corpus.py:76-79`). Conflating them is what made
+    and is explicitly NOT a model name (`corpus.py:73-76`). Conflating them is what made
     every Codex node render as the palette's unknown grey, so the two facts are asserted to
     live in different tables with different values."""
     conn = _open()
@@ -442,7 +450,7 @@ def test_the_ddl_carries_no_percent_so_init_index_can_format_it():
 def test_the_composed_schema_still_contains_every_block():
     """`init_index` was changed to format ONE composed constant instead of concatenating two
     inline, so that a third block could be added without splitting a line whose position is
-    cited (`corpus.py:328`, `corpus.py:377`). If a later edit drops a block from `_SCHEMA`,
+    cited (`corpus.py:303`, `corpus.py:347`). If a later edit drops a block from `_SCHEMA`,
     the table it creates disappears silently — every statement is `IF NOT EXISTS`, so nothing
     raises; the index just quietly stops having it."""
     assert corpus.INDEX_SCHEMA in corpus._SCHEMA
@@ -487,3 +495,181 @@ def test_the_contracted_key_is_the_spelling_the_adapters_shipped():
     """Pinned as a literal, not derived: the value IS the wire contract with two adapters and
     every index already on disk. Changing it silently orphans every recorded row."""
     assert corpus.MODEL_ID_KEY == "model_id"
+
+
+# ------------------------------------------ the read surface is WIRED (D-5, the second half)
+#
+# WHAT WAS FALSIFIED FIRST, because the brief for this half was a HYPOTHESIS and two thirds
+# of it did not survive. The claim handed over was "`model_id` is captured and stored on
+# every ingest and no code path ever reads it — 0% reachable on the read side". Measured on
+# this tree before a line was written (in-memory index + the real `Sidecar.dispatch`, plus an
+# `ast.Call` census over `llm_anthology/**.py` controlled against the known-present write at
+# `corpus.py:395`):
+#
+#   * REPRODUCED — `corpus.conversation_model` has ZERO production call sites and seventeen
+#     test ones. The CONTRACTED cheap reader really was dead code.
+#   * REFUTED — "0% reachable". `conversation.get` already emitted
+#     `meta = {"model_id": "..."}`, because `_serialize_conversation` relays the archived
+#     `conv.meta` with no key whitelist. The FACT was reachable; the cheap named path was not.
+#   * REFUTED — "every ingest pays a write". `set_conversation_model` returns before its
+#     INSERT whenever the adapter captured nothing, which `corpus.py:1307-1308` calls the
+#     common case.
+#
+# So this is NOT "expose a fact the wire never had". It is three narrower things, and the
+# third is the only one that changes an ANSWER rather than its shape:
+#
+#   1. A NAMED top-level field instead of an untyped key inside an opaque blob. `meta` is
+#      whatever the adapter happened to put there; `model` is a contract.
+#   2. The CHEAP read. `meta.model_id` arrives only because the whole archived body was
+#      inflated to produce it (`corpus.py:1403-1406`); `conversation_model` is one SELECT
+#      against one short table.
+#   3. THE BODY-GONE STATE, which is a real reachability gap and is measured below. With no
+#      body row and no readable rollout, `conversation.get` answers the STUB — which carries
+#      no `meta` key at all — while `conversation_models` still holds the model. Before this
+#      change the recorded fact was 100% unreachable in exactly the state D-5's
+#      `test_the_model_survives_a_body_that_is_GONE` was built to survive.
+#
+# NOT A NEW VERB. `conversation.model` was rejected: it would be a second round trip for one
+# string the reader is already fetching, and a verb is a wider contract than a field.
+
+
+ZW = "​"  # a zero-width space, the shape `sanitize` strips; matches test_sidecar.py:29
+
+
+def _wired(model_id: object = "synth-opus-9", cid="c1"):
+    """One indexed conversation behind the REAL Sidecar, returned as ``(server, conn)``.
+
+    `sidecar.Sidecar(conn)` rather than a stdio subprocess: `dispatch` is the same function
+    the JSON-RPC loop calls, and an in-process call keeps this file's fixtures synthetic and
+    its runtime in milliseconds. The stdio round trip is covered by `test_sidecar.py`.
+    """
+    conn = _open()
+    corpus.add_conversation(conn, _conv(cid=cid, model_id=model_id))
+    conn.commit()
+    return sidecar.Sidecar(conn), conn
+
+
+def test_conversation_get_reports_the_recorded_model():
+    """The seam, in one assertion: the fact the ingest recorded arrives at the wire."""
+    srv, _conn = _wired(model_id="synth-opus-9")
+    out = srv.dispatch("conversation.get", {"id": "c1"})
+    assert out["available"] is True, out.get("reason")
+    assert out["model"] == "synth-opus-9"
+
+
+def test_the_field_is_PRESENT_and_None_when_no_model_was_recorded():
+    """`None`, and the key still there.
+
+    Omitting the key on absence would make "this build does not send the field" and "no model
+    was recorded" the same observation at the wire, and the reader has to tell them apart —
+    `corpus.conversation_model` documents None as NOT RECORDED (three-way ambiguous), never
+    as "this conversation had no model". Never "" either: nothing writes a blank.
+    """
+    srv, _conn = _wired(model_id=None)
+    out = srv.dispatch("conversation.get", {"id": "c1"})
+    assert "model" in out
+    assert out["model"] is None
+
+
+def test_the_model_reaches_the_wire_when_the_BODY_IS_GONE():
+    """REASON 3, the only part of this change that alters an ANSWER rather than a shape.
+
+    Delete the body row and leave no readable rollout — every pre-G-4 index, and a deleted
+    archive — and `conversation.get` degrades to `_conversation_stub`, which carries no
+    `meta` at all. So the pre-existing `meta.model_id` route reports nothing while the table
+    still holds the model. This asserts BOTH halves, because asserting only the new field
+    would pass just as well if `meta` had been there all along and the gap were imaginary.
+    """
+    srv, conn = _wired(model_id="synth-durable")
+    conn.execute("DELETE FROM conversation_bodies WHERE conversation_id=?", ("c1",))
+    conn.commit()
+
+    out = srv.dispatch("conversation.get", {"id": "c1"})
+
+    assert out["available"] is False and "reason" in out, out
+    assert "meta" not in out, "the stub carries no meta — that IS the gap being closed"
+    assert corpus.conversation_model(conn, "c1") == "synth-durable", "the table still has it"
+    assert out["model"] == "synth-durable"
+
+
+def test_the_model_is_SANITIZED_on_its_way_to_the_wire():
+    """A model id is text an adapter copied out of a downloaded export, so it is
+    other-process-influenceable and bound for a UI — the class this module's privacy boundary
+    covers. `dispatch` does not sanitize results globally (every handler does it explicitly,
+    which is exactly how a new wire key gets missed), and the stub path never passes through
+    `_sanitize_tree`, so the field is `_clean`ed at its own source.
+
+    The STORED value keeps the hidden character: `corpus._meta_model_id` only strips
+    surrounding whitespace, and rewriting what the provider emitted would be the fidelity
+    loss that table exists to prevent. Sanitizing is a WIRE concern, asserted here as one.
+    """
+    srv, conn = _wired(model_id="synth" + ZW + "-opus-9")
+    assert corpus.conversation_model(conn, "c1") == "synth" + ZW + "-opus-9"
+    assert srv.dispatch("conversation.get", {"id": "c1"})["model"] == "synth-opus-9"
+
+
+def test_the_new_field_is_ADDITIVE_and_displaces_nothing():
+    """The pre-existing response is a SUBSET of the new one, and the old route to the fact
+    still works. A refactor that moved `model_id` OUT of `meta` "now that there is a real
+    field" would break every reader of the shape this wire already shipped."""
+    srv, _conn = _wired(model_id="synth-opus-9")
+    out = srv.dispatch("conversation.get", {"id": "c1"})
+    assert set(out) >= {
+        "id",
+        "title",
+        "provider",
+        "created_at",
+        "updated_at",
+        "account",
+        "ir_version",
+        "available",
+        "turns",
+        "meta",
+        "parse_errors",
+        "model",
+    }
+    assert out["meta"]["model_id"] == "synth-opus-9"
+
+
+def test_the_CHEAP_reader_is_what_the_wire_calls_not_a_second_copy_of_the_SQL():
+    """The structural pin, and the one thing the four behavioural tests above cannot see.
+
+    `sidecar.py` could satisfy every assertion above by inlining
+    `SELECT model_id FROM conversation_models ...` and never touching `corpus`. That passes,
+    and it puts a second private copy of table-and-column knowledge in another module — the
+    precise drift `MODEL_ID_KEY`, `_CONV_COLS` and `indexed_provider` all exist to prevent.
+    So the census asserts the CALL, not the behaviour.
+
+    An `ast.Call` walk, not a grep: a text search cannot tell a call from a docstring
+    mention, and this module's name appears in prose in both files. DETECTOR CONTROL, because
+    a census that finds nothing is indistinguishable from a broken detector — the same walk
+    must also find the known-present `set_conversation_model` call inside `add_conversation`,
+    and the test fails loudly if it does not.
+    """
+    root = Path(__file__).resolve().parents[1] / "llm_anthology"
+    sites = {"conversation_model": [], "set_conversation_model": []}
+    files = sorted(root.rglob("*.py"))
+    assert files, "no engine sources found — this census verifies nothing until re-pointed"
+    for path in files:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = getattr(func, "attr", None) or getattr(func, "id", None)
+            if name in sites:
+                sites[name].append("%s:%d" % (path.name, node.lineno))
+
+    assert sites["set_conversation_model"], (
+        "DETECTOR CONTROL FAILED: the walk cannot even see the known-present writer call in "
+        "add_conversation, so its verdict on the reader means nothing."
+    )
+    assert sites["conversation_model"], (
+        "corpus.conversation_model has no production caller again. Either the wire field was "
+        "removed (then retire it in this file and in corpus.py rather than leaving a dead "
+        "reader) or sidecar.py grew its own copy of the SELECT (then point it back at "
+        "corpus.conversation_model — one place knows the table)."
+    )
+    assert any(s.startswith("sidecar.py:") for s in sites["conversation_model"]), (
+        "the caller is not sidecar.py: %s" % sites["conversation_model"]
+    )

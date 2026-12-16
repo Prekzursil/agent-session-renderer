@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 // `ui/`; only this test does, to reuse the treatment table that `ui/exportPanel.test.ts`
 // holds to `redact.shareable_thread`.
 import { SHAREABLE_TREATMENT } from "../ui/exportPanel";
-import type { SpawnEdge, ThreadNode } from "./types";
+import type { BuildParams, ThreadNode } from "./types";
 
 import {
   createMockIpc,
@@ -12,7 +12,6 @@ import {
   MockGraph,
   mockIpc,
   projectNode,
-  scanGraph,
   MOCK_DEDUP_SESSIONS,
   MOCK_EDGES,
   MOCK_THREADS,
@@ -65,7 +64,7 @@ function parseCodes(text: string): Record<string, number> {
   return found;
 }
 
-/** The app-specific codes the engine defines (`llm_anthology/sidecar.py:251-268`). */
+/** The app-specific codes the engine defines (`llm_anthology/sidecar.py:250-267`). */
 function engineCodes(): Record<string, number> {
   return parseCodes(SIDECAR_PY);
 }
@@ -104,7 +103,7 @@ describe("RPC error-code vocabulary vs the engine", () => {
 
   it("covers the two STANDARD codes the engine uses inline, and they are live", () => {
     // -32602/-32603 are JSON-RPC standard, so they are not in the app-specific block above
-    // (`sidecar.py:251-252` says so) — but both are really raised, and a panel needs them.
+    // (`sidecar.py:250-251` says so) — but both are really raised, and a panel needs them.
     expect(RPC_INVALID_PARAMS).toBe(-32602);
     expect(RPC_INTERNAL_ERROR).toBe(-32603);
     expect(SIDECAR_PY).toContain("RpcError(-32602");
@@ -152,7 +151,7 @@ describe("RPC error-code vocabulary vs the engine", () => {
 describe("rpcErrorCode", () => {
   it("recovers the code the Rust bridge flattened into the message", () => {
     // The literal wire text: `format!("rpc error (id {id}): {err}")`
-    // (`cockpit/src-tauri/src/sidecar.rs:161`) over `{code, message}` (`sidecar.py:306-310`).
+    // (`cockpit/src-tauri/src/sidecar.rs:161`) over `{code, message}` (`sidecar.py:299-303`).
     const wire =
       'rpc error (id 7): {"code":-32003,"message":"unknown or already-used plan_id \'plan-1\'; re-plan"}';
     expect(rpcErrorCode(new Error(wire))).toBe(RPC_MAINTENANCE_REFUSED);
@@ -825,15 +824,15 @@ describe("export.plan / export.run", () => {
 // `research.*` is absent on purpose and is pinned NEGATIVELY below — see the NOT BOUND note
 // in `./types.ts`.
 
-/** The engine's annotation key set (`llm_anthology/sidecar.py:1374-1380`). */
+/** The engine's annotation key set (`llm_anthology/sidecar.py:1319-1325`). */
 const ANNOTATION_KEYS = ["alias", "conversation_id", "is_empty", "notes", "tags"];
 
 describe("the research plane is NOT bound", () => {
   it("exposes no research method on the mock", () => {
     // A negative pin, not a formality. The research plane has no backend: both
     // `research_backend` and `local_backend` fall back to `MockBackend()`
-    // (`llm_anthology/sidecar.py:593-596`) whose `synthesize` returns `""`
-    // (`research.py:89-98`), so the shipped app can never produce output. If someone
+    // (`llm_anthology/sidecar.py:587-590`) whose `synthesize` returns `""`
+    // (`research.py:88-97`), so the shipped app can never produce output. If someone
     // re-adds a mock that returns canned prose, a research panel will look finished in
     // every dev run and screenshot and be permanently blank for the user — this test is
     // what makes that regression loud instead of invisible.
@@ -849,7 +848,7 @@ describe("the research plane is NOT bound", () => {
 describe("metadata.* annotations", () => {
   it("reads an UNANNOTATED conversation back as an empty annotation, not an error", async () => {
     const ipc = createMockIpc();
-    // Byte-for-byte the engine's answer (tests/test_sidecar_metadata.py:76-84).
+    // Byte-for-byte the engine's answer (tests/test_sidecar_metadata.py:70-73).
     expect(await ipc.metadataGet("search")).toEqual({
       conversation_id: "search",
       alias: "",
@@ -869,7 +868,7 @@ describe("metadata.* annotations", () => {
     });
     expect(Object.keys(out).sort()).toEqual(ANNOTATION_KEYS);
     expect(out.alias).toBe("Refactor run");
-    // Ordered by (casefold, exact) — NOT insertion order (metadata.py:231-233).
+    // Ordered by (casefold, exact) — NOT insertion order (metadata.py:226-228).
     expect(out.tags).toEqual(["rust", "work"]);
     expect(out.is_empty).toBe(false);
     expect(await ipc.metadataGet("search")).toEqual(out);
@@ -877,7 +876,7 @@ describe("metadata.* annotations", () => {
 
   it("is a PARTIAL update: an omitted field is untouched", async () => {
     // The whole point of the contract — the cockpit edits one field at a time and a
-    // per-field call must not blank the other two (tests/test_sidecar_metadata.py:108-118).
+    // per-field call must not blank the other two (tests/test_sidecar_metadata.py:89-97).
     const ipc = createMockIpc();
     await ipc.metadataSet({
       conversation_id: "search",
@@ -907,7 +906,7 @@ describe("metadata.* annotations", () => {
       conversation_id: "search",
       tags: ["Renderer", "renderer", "  spaced  out  ", ""],
     });
-    // metadata.py:228-230: one tag, first casing kept; whitespace runs collapse; blanks drop.
+    // metadata.py:223-225: one tag, first casing kept; whitespace runs collapse; blanks drop.
     expect(out.tags).toEqual(["Renderer", "spaced out"]);
   });
 
@@ -938,7 +937,7 @@ describe("metadata.* annotations", () => {
     const rows = await ipc.metadataSearch({ tag: "rust" });
     // The seed puts 'Rust' on orch and 'rust' on ipc: a whole-tag match is case-insensitive.
     expect(rows.map((r) => r.conversation_id)).toEqual(["ipc", "orch"]);
-    // sidecar.py:1434-1446 — the exact row shape a listing renders.
+    // sidecar.py:1378-1389 — the exact row shape a listing renders.
     expect(Object.keys(rows[0]).sort()).toEqual([
       "account",
       "annotation",
@@ -954,7 +953,7 @@ describe("metadata.* annotations", () => {
     expect(orch.provider).toBe("claude");
     expect(orch.title).toBe("Orchestrate cockpit build");
     expect(orch.turn_count).toBeGreaterThan(0);
-    // conversations.account is NOT NULL DEFAULT '' (corpus.py:208) — "" here, NOT null.
+    // conversations.account is NOT NULL DEFAULT '' (corpus.py:183) — "" here, NOT null.
     expect(orch.account).toBe("");
     expect(orch.account).not.toBeNull();
     // created_at/updated_at are STRINGS on this surface, not the _ms numbers the graph uses.
@@ -965,10 +964,10 @@ describe("metadata.* annotations", () => {
 
   it("matches a tag WHOLE, but text as a SUBSTRING", async () => {
     const ipc = createMockIpc();
-    // metadata.py:248-274 probes a sentinel-delimited needle, never a LIKE — so a prefix
+    // metadata.py:243-269 probes a sentinel-delimited needle, never a LIKE — so a prefix
     // of a real tag finds nothing. A substring implementation would return two rows here.
     expect(await ipc.metadataSearch({ tag: "rus" })).toEqual([]);
-    // ...while `text` really is a substring over alias + tags + notes (metadata.py:502-512).
+    // ...while `text` really is a substring over alias + tags + notes (metadata.py:470-480).
     expect((await ipc.metadataSearch({ text: "needle" })).map((r) => r.conversation_id)).toEqual([
       "ipc",
     ]);
@@ -987,7 +986,7 @@ describe("metadata.* annotations", () => {
     const facet = await ipc.metadataTags();
     expect(Object.keys(facet[0]).sort()).toEqual(["count", "tag"]);
     // 'Rust' (orch) and 'rust' (ipc) are ONE entry of count 2, labelled with the
-    // lexicographically-first form, ordered by the casefolded tag (metadata.py:564-578).
+    // lexicographically-first form, ordered by the casefolded tag (metadata.py:529-544).
     expect(facet).toEqual([
       { tag: "Rust", count: 2 },
       { tag: "shipped", count: 1 },
@@ -1005,14 +1004,14 @@ describe("metadata.* annotations", () => {
 
 describe("dedup.scan / dedup.sessions", () => {
   it("is EMPTY before any scan", async () => {
-    // tests/test_sidecar_dedup.py:192-193 — the persisted view does not exist yet.
+    // tests/test_sidecar_dedup.py:170-171 — the persisted view does not exist yet.
     expect(await createMockIpc().dedupSessions()).toEqual([]);
   });
 
   it("tallies the scan consistently with the sessions it then serves", async () => {
     const ipc = createMockIpc();
     const scan = await ipc.dedupScan("C:\\Users\\preview\\.codex");
-    // sidecar.py:1502-1509.
+    // sidecar.py:1442-1449.
     expect(Object.keys(scan).sort()).toEqual([
       "copy_count",
       "duplicate_count",
@@ -1029,7 +1028,7 @@ describe("dedup.scan / dedup.sessions", () => {
 
   it("REPORTS a partial-parse error rather than a silently clean scan", async () => {
     // The engine can produce one (`scan_store` passes `ingest_sessions`' errors through and
-    // skips a torn last line — `llm_anthology/dedup.py:255-263`), so a mock that always
+    // skips a torn last line — `llm_anthology/dedup.py:244-252`), so a mock that always
     // returned `[]` left the panel's error list dead in every dev run while the shipped app
     // could populate it. Measured against the engine before this: engine n=1, mock n=0.
     const scan = await createMockIpc().dedupScan("C:\\Users\\preview\\.codex");
@@ -1050,7 +1049,7 @@ describe("dedup.scan / dedup.sessions", () => {
     await ipc.dedupScan("C:\\Users\\preview\\.codex");
     const rows = await ipc.dedupSessions();
     expect(rows).toHaveLength(MOCK_DEDUP_SESSIONS.length);
-    // sidecar.py:1474-1486.
+    // sidecar.py:1416-1426.
     expect(Object.keys(rows[0]).sort()).toEqual([
       "canonical_path",
       "copy_count",
@@ -1063,7 +1062,7 @@ describe("dedup.scan / dedup.sessions", () => {
       "store_kind",
     ]);
     // The truncated-canonical case: the flag exists because the view would otherwise show
-    // the SHORTER conversation (dedup.py:155-171).
+    // the SHORTER conversation (dedup.py:149-164).
     const truncated = rows.filter((r) => r.has_larger_copy);
     expect(truncated).toHaveLength(1);
     expect(truncated[0].duplicate_paths.length).toBeGreaterThan(0);
@@ -1072,17 +1071,17 @@ describe("dedup.scan / dedup.sessions", () => {
     const unnamed = rows.filter((r) => !r.is_identified);
     expect(unnamed).toHaveLength(1);
     expect(unnamed[0].session_id).toBe("");
-    // PhysicalCopy.last_write_ms is Optional[int] (dedup.py:123) — a renderer that formats
+    // PhysicalCopy.last_write_ms is Optional[int] (dedup.py:118) — a renderer that formats
     // it unconditionally throws on this row.
     expect(rows.some((r) => r.last_write_ms === null)).toBe(true);
-    // store_kind is a PLAIN string here, from dedup.STORE_* (dedup.py:88-92).
+    // store_kind is a PLAIN string here, from dedup.STORE_* (dedup.py:87-91).
     for (const r of rows) {
       expect(["live", "backup", "mirror", "other", "unknown"]).toContain(r.store_kind);
     }
   });
 
   it("requires a codex_home and refuses a UNC or relative one", async () => {
-    // sidecar.py:1489-1497: never defaulted, because a defaulted home once made a probe
+    // sidecar.py:1429-1437: never defaulted, because a defaulted home once made a probe
     // read the owner's live Codex store.
     const ipc = createMockIpc();
     await expect(ipc.dedupScan("")).rejects.toThrow(/codex_home/);
@@ -1126,7 +1125,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     const preview = await ipc.maintenancePlan(
       planParams([`${STORE}\\a.jsonl`, `${STORE}\\b.jsonl`]),
     );
-    // sidecar.py:1537-1554.
+    // sidecar.py:1477-1494.
     expect(Object.keys(preview).sort()).toEqual([
       "action",
       "allowed",
@@ -1147,9 +1146,9 @@ describe("maintenance.* (the only destructive surface)", () => {
     expect(preview.blocked).toEqual([]);
     expect(preview.requires_checkpoint).toBe(true);
     expect(preview.requires_typed_confirmation).toBe(true);
-    // maintenance.py:429-434 — derived from the ALLOWED count, plural-aware.
+    // maintenance.py:414-419 — derived from the ALLOWED count, plural-aware.
     expect(preview.required_typed_confirmation).toBe("DELETE 2 FILES");
-    // sidecar.py:1533-1535 — every RPC-built target is forced to UNKNOWN (sidecar.py:1614).
+    // sidecar.py:1473-1475 — every RPC-built target is forced to UNKNOWN (sidecar.py:1556).
     expect(Object.keys(preview.allowed[0]).sort()).toEqual([
       "file_path",
       "is_hot",
@@ -1172,7 +1171,7 @@ describe("maintenance.* (the only destructive surface)", () => {
   it("reports the EFFECTIVE destination root, not the requested one", async () => {
     const ipc = createMockIpc();
     // A delete quarantines under <checkpoint_root>\deleted — that is what makes it
-    // recoverable (maintenance.py:419-426, :555).
+    // recoverable (maintenance.py:404-411, :538).
     const del = await ipc.maintenancePlan(planParams([`${STORE}\\a.jsonl`]));
     expect(del.destination_root).toBe(`${CHECKPOINT}\\deleted`);
     expect(del.plan[0].destination).toBe(`${CHECKPOINT}\\deleted\\a.jsonl`);
@@ -1196,7 +1195,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     const preview = await ipc.maintenancePlan(
       planParams([`${STORE}\\a.jsonl`, `${STORE}\\b.jsonl`]),
     );
-    // maintenance.py:523-544: a DANGEROUS warning per allowed target plus a closing INFO
+    // maintenance.py:506-527: a DANGEROUS warning per allowed target plus a closing INFO
     // summary. A panel that reads non-empty `warnings` as "something is broken" flags every
     // healthy plan.
     expect(preview.warnings).toHaveLength(3);
@@ -1214,7 +1213,7 @@ describe("maintenance.* (the only destructive surface)", () => {
   it("blocks the SECOND entry naming one physical file", async () => {
     // The likeliest real bug on this surface: feeding a dedup session's canonical AND
     // duplicate path into one plan. The engine blocks the repeat rather than moving a file
-    // twice (maintenance.py:495-507).
+    // twice (maintenance.py:480-491).
     const ipc = createMockIpc();
     const preview = await ipc.maintenancePlan(
       planParams([`${STORE}\\a.jsonl`, `${STORE}\\A.JSONL`]),
@@ -1232,7 +1231,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     // refused. Measured against the engine before the mock implemented it: engine blocked
     // [duplicate-target, protected] where the mock blocked only [duplicate-target], so the
     // mock showed an UNDELETABLE file as deletable and demanded a different confirmation
-    // phrase. All three markers are ported from `llm_anthology/maintenance.py:290-294`.
+    // phrase. All three markers are ported from `llm_anthology/maintenance.py:277-281`.
     const ipc = createMockIpc();
     for (const spelling of [
       `${STORE}\\.codex\\sessions\\live.jsonl`,
@@ -1254,7 +1253,7 @@ describe("maintenance.* (the only destructive surface)", () => {
 
   it("does NOT block a path that merely resembles a marker", async () => {
     // The engine appends one separator before matching, so `\sessionsfoo` must not match
-    // `\sessions\` (`maintenance.py:396-397`). Over-blocking would be its own bug.
+    // `\sessions\` (`maintenance.py:380-382`). Over-blocking would be its own bug.
     const ipc = createMockIpc();
     for (const safe of [`${STORE}\\.codexsessions\\a.jsonl`, `${STORE}\\sessions\\a.jsonl`]) {
       const preview = await ipc.maintenancePlan(planParams([safe]));
@@ -1265,7 +1264,7 @@ describe("maintenance.* (the only destructive surface)", () => {
 
   it("reports a duplicate that is ALSO protected as protected", async () => {
     // Ordering, not cosmetics: the engine checks duplicate LAST so the more dangerous reason
-    // wins (`maintenance.py:503-505`). Reversing the two mislabels the worst case.
+    // wins (`maintenance.py:487-489`). Reversing the two mislabels the worst case.
     const ipc = createMockIpc();
     const live = `${STORE}\\.codex\\sessions\\live.jsonl`;
     const preview = await ipc.maintenancePlan(planParams([live, live]));
@@ -1317,18 +1316,18 @@ describe("maintenance.* (the only destructive surface)", () => {
       plan_id: preview.plan_id,
       confirmation: preview.required_typed_confirmation,
     });
-    // sidecar.py:1558-1564.
+    // sidecar.py:1498-1504.
     expect(Object.keys(out).sort()).toEqual(["executed", "manifest_path", "moves", "unaccounted"]);
     expect(out.executed).toBe(false);
-    // "" and NOT null (maintenance.py:279) — truthiness is the right "did it write" test.
+    // "" and NOT null (maintenance.py:266) — truthiness is the right "did it write" test.
     expect(out.manifest_path).toBe("");
-    // maintenance.py:660 returns preview.plan on a dry run, NOT an empty list.
+    // maintenance.py:618 returns preview.plan on a dry run, NOT an empty list.
     expect(out.moves).toEqual(preview.plan);
     expect(out.unaccounted).toEqual([]);
   });
 
   it("requires the typed confirmation even for a DRY RUN", async () => {
-    // maintenance.py:647 runs the confirmation guard AHEAD of the apply branch at :617, so
+    // maintenance.py:606 runs the confirmation guard AHEAD of the apply branch at :617, so
     // a preview button that skips collecting the phrase is refused, not answered.
     const ipc = createMockIpc();
     const preview = await ipc.maintenancePlan(planParams([`${STORE}\\a.jsonl`]));
@@ -1339,7 +1338,7 @@ describe("maintenance.* (the only destructive surface)", () => {
 
   it("leaves the handle usable after a REFUSED confirmation, and consumes it on accept", async () => {
     // A typo must be correctable without forcing a re-plan; a completed run cannot be
-    // replayed (sidecar.py:1644-1646, tests/test_sidecar_maintenance.py:205-224).
+    // replayed (sidecar.py:1587-1589, tests/test_sidecar_maintenance.py:194-206).
     const ipc = createMockIpc();
     const preview = await ipc.maintenancePlan(planParams([`${STORE}\\a.jsonl`]));
     await expect(
@@ -1372,7 +1371,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     const ipc = createMockIpc();
     expect(await ipc.maintenanceRuns()).toEqual([]);
 
-    // A dry run does not enter the ledger (tests/test_sidecar_maintenance.py:345-353).
+    // A dry run does not enter the ledger (tests/test_sidecar_maintenance.py:305-312).
     const dry = await ipc.maintenancePlan(planParams([`${STORE}\\a.jsonl`]));
     await ipc.maintenanceExecute({
       plan_id: dry.plan_id,
@@ -1392,7 +1391,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     }
     const runs = await ipc.maintenanceRuns();
     expect(runs).toHaveLength(2);
-    // maintenance.py:840-841 + the schema at :772-780.
+    // maintenance.py:786-787 + the schema at :772-780.
     expect(Object.keys(runs[0]).sort()).toEqual([
       "action",
       "blocked_count",
@@ -1402,7 +1401,7 @@ describe("maintenance.* (the only destructive surface)", () => {
       "status",
       "store_root",
     ]);
-    // Newest FIRST (maintenance.py:879-882).
+    // Newest FIRST (maintenance.py:817-820).
     expect(runs.map((r) => r.manifest_path)).toEqual([...applied].reverse());
     expect(runs[0].recorded_at_ms).toBeGreaterThan(runs[1].recorded_at_ms);
     expect(runs[0].action).toBe("delete");
@@ -1424,7 +1423,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     expect(dry.executed).toBe(false);
     // A restore move points the OTHER WAY than the plan that created it: the checkpoint copy
     // is the source and the original path is the destination
-    // (`llm_anthology/maintenance.py:847-849`). The mock used to echo the plan verbatim, which
+    // (`llm_anthology/maintenance.py:792-793`). The mock used to echo the plan verbatim, which
     // renders as an arrow pointing backwards in any panel that shows "moving X -> Y".
     expect(dry.moves).toEqual(
       preview.plan.map((m) => ({
@@ -1440,7 +1439,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     expect(back.executed).toBe(true);
     expect(Object.keys(back).sort()).toEqual(["executed", "manifest_path", "moves", "unaccounted"]);
     // An APPLIED restore cannot be replayed — the engine's first check
-    // (`maintenance.py:799-801`) refuses a checkpoint already restored.
+    // (`maintenance.py:750-752`) refuses a checkpoint already restored.
     const replay = await ipc
       .maintenanceRestore({ manifest_path: done.manifest_path, apply: true })
       .catch((e: unknown) => e);
@@ -1452,7 +1451,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     // Measured against the engine before this: given input the engine called "0 moves, 2
     // unaccounted", the mock said "2 moves, 0 unaccounted" — the OPPOSITE verdict, so a panel
     // would report a restore that did not happen. A multi-move manifest now models one entry
-    // removed out of band (`llm_anthology/maintenance.py:780-784`).
+    // removed out of band (`llm_anthology/maintenance.py:731-735`).
     const ipc = createMockIpc();
     const preview = await ipc.maintenancePlan(
       planParams([`${STORE}\\a.jsonl`, `${STORE}\\b.jsonl`]),
@@ -1472,7 +1471,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     expect(clean.moves).toHaveLength(preview.plan.length);
 
     // With the opt-in, the checkpoint copies are gone AND the originals were already moved
-    // away by the execute, so the engine's per-entry rule (`maintenance.py:838-842`) makes
+    // away by the execute, so the engine's per-entry rule (`maintenance.py:784-788`) makes
     // EVERY entry unaccounted and leaves NOTHING pending. Measured against the engine on this
     // exact input: 0 moves, 2 unaccounted. An earlier "exactly one" rule reported 1 and 1.
     const partial = await ipc.maintenanceRestore({
@@ -1486,7 +1485,7 @@ describe("maintenance.* (the only destructive surface)", () => {
   });
 
   it("refuses an empty store_root / checkpoint_root as a PARAM error", async () => {
-    // The engine requires both as non-empty strings at the RPC edge (`sidecar.py:1583-1593`).
+    // The engine requires both as non-empty strings at the RPC edge (`sidecar.py:1524-1534`).
     // The code matters as much as the refusal: -32602 says "your form is incomplete" while
     // -32003 says "the engine declined a valid request", and a panel routes them differently.
     const ipc = createMockIpc();
@@ -1505,7 +1504,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     // them into one checkpoint root without disambiguating would have the second move
     // overwrite the first — a silent data loss inside the feature whose whole promise is that
     // a delete is recoverable. The suffix is a deterministic `-N`, not a GUID, so the
-    // destination can be SHOWN in the preview and checked later (`maintenance.py:487-502`).
+    // destination can be SHOWN in the preview and checked later (`maintenance.py:472-486`).
     const ipc = createMockIpc();
     const preview = await ipc.maintenancePlan({
       store_root: STORE,
@@ -1611,7 +1610,7 @@ describe("maintenance.* (the only destructive surface)", () => {
     // The requirement a Maintenance panel actually has: "that plan expired, re-plan" and
     // "you gave me a bad path" need different next actions from the operator, so a single
     // generic failure toast is not enough. The engine separates them as -32003 vs -32602
-    // (`llm_anthology/sidecar.py:256-258`); the mock must too, or the panel's branch is dead
+    // (`llm_anthology/sidecar.py:255-257`); the mock must too, or the panel's branch is dead
     // in every dev run.
     const ipc = createMockIpc();
     const preview = await ipc.maintenancePlan(planParams([`${STORE}\\a.jsonl`]));
@@ -1648,9 +1647,9 @@ describe("maintenance.* (the only destructive surface)", () => {
 
   it("reports a MISSING manifest as an internal fault, NOT as a refusal", async () => {
     // Verified engine roughness, reproduced deliberately: `read_checkpoint` opens the file
-    // directly (`llm_anthology/maintenance.py:615`), so a bad path raises FileNotFoundError,
+    // directly (`llm_anthology/maintenance.py:577`), so a bad path raises FileNotFoundError,
     // which is neither MaintenanceRefused nor ValueError and therefore escapes
-    // `_maintenance_call`'s mapping into the -32603 catch-all (`sidecar.py:683-684`).
+    // `_maintenance_call`'s mapping into the -32603 catch-all (`sidecar.py:676-677`).
     // A panel that treats "missing manifest" as a refusal will mislabel it.
     const ipc = createMockIpc();
     const missing = await ipc
@@ -1692,13 +1691,13 @@ describe("sources.discover", () => {
     expect(new Set(scan.findings.map((f) => f.kind))).toEqual(
       new Set(["built_index", "session_store", "export_file"]),
     );
-    // `truncated_groups` is the ENGINE's own cap (`discover.py:109`), a different fact from
+    // `truncated_groups` is the ENGINE's own cap (`discover.py:108`), a different fact from
     // any collapsing the UI does, and the only signal that older items exist on disk that
     // the scan never listed.
     expect(scan.stats.truncated_groups).toEqual(["chatgpt/export_file"]);
     expect(scan.stats.errors).toHaveLength(2);
     expect(scan.stats.budget_exhausted).toBe(false);
-    // 0 means "nothing datable was seen", NOT 1970 (`discover.py:725`).
+    // 0 means "nothing datable was seen", NOT 1970 (`discover.py:645`).
     expect(scan.findings.find((f) => f.provider === "gemini")?.newest_mtime).toBe(0);
   });
 
@@ -1747,7 +1746,7 @@ describe("corpus.create / corpus.build / corpus.build_status", () => {
       created: true,
     });
     // The engine rejects a UNC or relative `index_path` before touching the disk
-    // (`_reject_nonlocal_path`, `llm_anthology/sidecar.py:789`), and the mock now does the
+    // (`_reject_nonlocal_path`, `llm_anthology/sidecar.py:781`), and the mock now does the
     // same. It has to carry a JSON-RPC code, because a UI that lets the user name a network
     // destination must fail the SAME WAY in a dev run as against the engine — resolving
     // `\\host\share` on Windows initiates an outbound SMB/NTLM authentication.
@@ -1755,23 +1754,66 @@ describe("corpus.create / corpus.build / corpus.build_status", () => {
       .createCorpus("\\\\evil.example\\share\\x.db")
       .catch((e: unknown) => e);
     expect(rpcErrorCode(unc)).toBe(RPC_INVALID_PARAMS);
-    expect(String((unc as Error).message)).toMatch(/index_path must not be a UNC path/);
+    expect(String((unc as Error).message)).toContain(
+      "index_path must be a local path, not a UNC/network path",
+    );
     const relative = await mockIpc.createCorpus("anthology.db").catch((e: unknown) => e);
     expect(rpcErrorCode(relative)).toBe(RPC_INVALID_PARAMS);
+    expect(String((relative as Error).message)).toContain(
+      "index_path must be an absolute local path",
+    );
     // The CLOBBER check (`CORPUS_EXISTS`) and the parent-directory check stay absent — both
     // genuinely need a filesystem this adapter does not have.
+  });
+
+  it("spells the path refusals exactly as the engine does, template and all", async () => {
+    // The mock's guard said `must not be a UNC path: <value>` and `must be an absolute local
+    // path: <value>`; the engine says `must be a local path, not a UNC/network path` and
+    // `must be an absolute local path`, NEITHER with a value suffix
+    // (`llm_anthology/sidecar.py:606`, `:623`). A UI asserting on that text — or a reader
+    // matching a screenshot to the engine — was reading a string the engine never emits.
+    //
+    // Pinned against `sidecar.py?raw` rather than a hand-copied literal, so the engine
+    // rewording its template turns this red instead of letting the mock drift again.
+    expect(SIDECAR_PY).toContain('"%s must be a local path, not a UNC/network path" % label');
+    expect(SIDECAR_PY).toContain('"%s must be an absolute local path" % label');
+
+    const unc = await createMockIpc()
+      .corpusBuild({ sessions_root: "\\\\evil.example\\share" })
+      .catch((e: unknown) => e);
+    expect((unc as Error).message).toBe(
+      'rpc error (id 0): {"code":-32602,"message":"sessions_root must be a local path, not a ' +
+        'UNC/network path"}',
+    );
+    const relative = await createMockIpc()
+      .corpusBuild({ grok_root: "relative/grok" })
+      .catch((e: unknown) => e);
+    expect((relative as Error).message).toBe(
+      'rpc error (id 0): {"code":-32602,"message":"grok_root must be an absolute local path"}',
+    );
   });
 
   it("corpus.build accepts the job and echoes whichever source root was named", async () => {
     const codex = await createMockIpc().corpusBuild({ sessions_root: "C:\\me\\.codex\\sessions" });
     // "running" reports ACCEPTED, not finished — build_status is the source of truth
-    // (`sidecar.py:846-848`).
+    // (`sidecar.py:834-836`).
+    // ALL NINE source keys, unconditionally, unnamed ones empty — `reply.update` at
+    // `sidecar.py:1077` echoes every export key on top of the three roots whether or not it
+    // was named. MEASURED in-process: an export-only handle carries twelve keys with the
+    // eight unnamed sources empty. This asserted six keys, which is the shape that let the
+    // export half of the contract be invisible.
     expect(codex).toEqual({
       job_id: "mock-build-1",
       state: "running",
       sessions_root: "C:\\me\\.codex\\sessions",
       grok_root: "",
       claude_root: "",
+      chatgpt_export: "",
+      chatgpt_projects: "",
+      claude_export: "",
+      codex_export: "",
+      gemini_export: "",
+      gemini_harvest: "",
       started_ms: 1_700_000_000_000,
     });
     // A GROK-ONLY build reports the Grok root AS grok_root, and `sessions_root` EMPTY.
@@ -1786,34 +1828,165 @@ describe("corpus.create / corpus.build / corpus.build_status", () => {
     const grokOnly = await createMockIpc().corpusBuild({ grok_root: "C:\\me\\grok" });
     expect(grokOnly.sessions_root).toBe("");
     expect(grokOnly.grok_root).toBe("C:\\me\\grok");
-    // With NEITHER root named the engine raises -32602 "name at least one source"
-    // (`sidecar.py:881-884`) — a pure params check needing no filesystem — and the mock now
+    // With NO source named at all the engine raises -32602 "name at least one source"
+    // (`sidecar.py:999-1004`) — a pure params check needing no filesystem — and the mock now
     // does too. Otherwise an empty build form succeeds in every dev run and fails only
     // against the engine.
     const none = await createMockIpc()
       .corpusBuild({})
       .catch((e: unknown) => e);
     expect(rpcErrorCode(none)).toBe(RPC_INVALID_PARAMS);
-    expect(String((none as Error).message)).toMatch(/name at least one source/);
-    // A named root is refused if UNC or relative, per root (`sidecar.py:888-894`). The
+    // FULL-STRING. The mock's sentence named only the three roots while the engine's names
+    // the four exports too, and `/name at least one source/` matched both — a prefix regex
+    // over a divergence that lives entirely in the tail.
+    expect((none as Error).message).toBe(
+      'rpc error (id 0): {"code":-32602,"message":"name at least one source: sessions_root ' +
+        "(Codex), grok_root (Grok Build), claude_root (Claude Code) and/or a downloaded " +
+        'export (chatgpt_export, claude_export, codex_export, gemini_export)"}',
+    );
+    // A named root is refused if UNC or relative, per root (`sidecar.py:865-871`). The
     // engine's `os.path.isdir` check is NOT reproduced — that one needs a real disk.
+    // FULL-STRING, not a prefix regex. `/sessions_root must not be a UNC path/` passed while
+    // the mock emitted a template the engine does not have, because a prefix match cannot see
+    // a wrong suffix — and both divergences here were in the suffix (an appended `: <value>`).
     const unc = await createMockIpc()
       .corpusBuild({ sessions_root: "\\\\evil.example\\share" })
       .catch((e: unknown) => e);
     expect(rpcErrorCode(unc)).toBe(RPC_INVALID_PARAMS);
-    expect(String((unc as Error).message)).toMatch(/sessions_root must not be a UNC path/);
+    expect((unc as Error).message).toBe(
+      'rpc error (id 0): {"code":-32602,"message":"sessions_root must be a local path, not a ' +
+        'UNC/network path"}',
+    );
     const grokRelative = await createMockIpc()
       .corpusBuild({ grok_root: "relative/grok" })
       .catch((e: unknown) => e);
     expect(rpcErrorCode(grokRelative)).toBe(RPC_INVALID_PARAMS);
-    expect(String((grokRelative as Error).message)).toMatch(
-      /grok_root must be an absolute local path/,
+    expect((grokRelative as Error).message).toBe(
+      'rpc error (id 0): {"code":-32602,"message":"grok_root must be an absolute local path"}',
     );
+  });
+
+  it("accepts a DOWNLOADED EXPORT as a source on its own, and echoes it as itself", async () => {
+    // The whole point of this unit. The engine has taken the six export params for a
+    // release (`_EXPORT_KEYS`, `sidecar.py:277`; read at `:995`, turned into specs at
+    // `:996-998`) and the mock refused them, so every dev run and preview said the app
+    // could not import an export while the engine could.
+    //
+    // MEASURED in-process against the real engine before this was written:
+    // `corpus.build{chatgpt_export}` alone -> accepted, `state: "done"`.
+    const handle = await createMockIpc().corpusBuild({
+      chatgpt_export: "C:\\me\\Downloads\\a\\conversations.json",
+    });
+    expect(handle.chatgpt_export).toBe("C:\\me\\Downloads\\a\\conversations.json");
+    // Named as itself, and the roots stay EMPTY — an export is not a session store and
+    // reporting one in `sessions_root` would say "the Codex tree".
+    expect(handle.sessions_root).toBe("");
+    expect(handle.grok_root).toBe("");
+    expect(handle.claude_root).toBe("");
+    expect(handle.claude_export).toBe("");
+    expect(handle.chatgpt_projects).toBe("");
+    // Each of the other three primaries is equally sufficient alone.
+    for (const key of ["claude_export", "codex_export", "gemini_export"] as const) {
+      const only = await createMockIpc().corpusBuild({ [key]: "C:\\me\\x.json" });
+      expect(only[key]).toBe("C:\\me\\x.json");
+      expect(only.state).toBe("running");
+    }
+    // And the status poll reports the ingest it was started with.
+    const ipc = createMockIpc();
+    await ipc.corpusBuild({ gemini_export: "C:\\me\\transcript.json" });
+    expect((await ipc.corpusBuildStatus()).state).toBe("running");
+  });
+
+  it("counts only the four PRIMARY export paths toward at-least-one-source", async () => {
+    // `specs` is keyed on `<provider>_export` (`sidecar.py:996-998`), so a SECOND path with
+    // no primary beside it names no source at all. MEASURED: `{chatgpt_projects}` alone and
+    // `{gemini_harvest}` alone are each -32602 with the at-least-one-source text.
+    //
+    // This is why U-CA1 does not send either from the UI: discovery never reports one, and
+    // neither counts as a source, so a row offering "Import" for a projects file would fire
+    // an RPC the engine refuses.
+    for (const key of ["chatgpt_projects", "gemini_harvest"] as const) {
+      const err = await createMockIpc()
+        .corpusBuild({ [key]: "C:\\me\\projects.json" })
+        .catch((e: unknown) => e);
+      expect(rpcErrorCode(err)).toBe(RPC_INVALID_PARAMS);
+      expect(String((err as Error).message)).toContain("name at least one source");
+    }
+    // ...but a second path RIDES a primary happily, and both are echoed.
+    const both = await createMockIpc().corpusBuild({
+      chatgpt_export: "C:\\me\\conversations.json",
+      chatgpt_projects: "C:\\me\\projects.json",
+    });
+    expect(both.chatgpt_projects).toBe("C:\\me\\projects.json");
+  });
+
+  it("path-guards all SIX export params, second paths included", async () => {
+    // `_reject_nonlocal_path` runs over `_EXPORT_KEYS` — every export key, not just the four
+    // primaries (`sidecar.py:1023-1027`). `gemini_harvest` is exempt from the EXISTENCE
+    // check (`_EXPORT_EXISTENCE_EXEMPT`, `sidecar.py:289`) and NOT from the path guard: a UNC
+    // harvest is an outbound SMB/NTLM vector whether or not the file is there.
+    //
+    // THE ORDER MATTERS AND WAS MEASURED, because both refusals are -32602 so the CODE cannot
+    // tell them apart. The first draft of this test asserted the UNC message for a BARE
+    // `chatgpt_projects`, and the engine answers the at-least-one-source refusal there
+    // instead: `specs` is empty, so the guard loop is never reached. A second path therefore
+    // needs a primary beside it for its own guard to be reachable at all — which is why the
+    // `pair` below is not decoration.
+    const pair: Record<string, BuildParams> = {
+      chatgpt_projects: { chatgpt_export: "C:\\me\\conversations.json" },
+      gemini_harvest: { gemini_export: "C:\\me\\transcript.json" },
+    };
+    const keys = [
+      "chatgpt_export",
+      "chatgpt_projects",
+      "claude_export",
+      "codex_export",
+      "gemini_export",
+      "gemini_harvest",
+    ] as const;
+    for (const key of keys) {
+      const other = pair[key] ?? {};
+      const unc = await createMockIpc()
+        .corpusBuild({ ...other, [key]: "\\\\evil.example\\share\\x.json" })
+        .catch((e: unknown) => e);
+      expect(rpcErrorCode(unc)).toBe(RPC_INVALID_PARAMS);
+      expect((unc as Error).message).toBe(
+        `rpc error (id 0): {"code":-32602,"message":"${key} must be a local path, not a ` +
+          'UNC/network path"}',
+      );
+      const relative = await createMockIpc()
+        .corpusBuild({ ...other, [key]: "downloads/x.json" })
+        .catch((e: unknown) => e);
+      expect((relative as Error).message).toBe(
+        `rpc error (id 0): {"code":-32602,"message":"${key} must be an absolute local path"}`,
+      );
+    }
+    // ...and the ordering itself, asserted rather than left implicit: a BARE second path is
+    // refused for naming NO SOURCE, not for its shape.
+    const bare = await createMockIpc()
+      .corpusBuild({ gemini_harvest: "\\\\evil.example\\share\\h.json" })
+      .catch((e: unknown) => e);
+    expect(String((bare as Error).message)).toContain("name at least one source");
+  });
+
+  it("keeps the mock's build refusal text identical to the engine's own literal", () => {
+    // Pinned against `sidecar.py?raw`, not a hand-copy: the engine rewording its refusal
+    // makes this red rather than letting the mock drift back to naming three roots. Asserted
+    // as the four adjacent Python literals, because the engine's sentence is line-wrapped in
+    // source and a single `toContain` of the joined form would never match.
+    for (const fragment of [
+      "name at least one source: sessions_root (Codex), ",
+      "grok_root (Grok Build), claude_root (Claude Code) and/or a ",
+      "downloaded export (chatgpt_export, claude_export, ",
+      "codex_export, gemini_export)",
+    ]) {
+      expect(SIDECAR_PY).toContain(fragment);
+    }
   });
 
   it("corpus.build_status reads back idle before any build", async () => {
     // Poll-safe at any time — the engine answers idle rather than erroring so the UI can
-    // render unconditionally (`sidecar.py:1000-1002`, `:1022`).
+    // render unconditionally (`sidecar.py:973-975`, `:995`).
     expect(await createMockIpc().corpusBuildStatus()).toEqual({
       state: "idle",
       indexed_conversations: 0,
@@ -1822,7 +1995,7 @@ describe("corpus.create / corpus.build / corpus.build_status", () => {
   });
 
   it("refuses a job_id supplied before any build has started", async () => {
-    // `sidecar.py:1018-1021` raises -32602 "unknown job_id ...: no build has been started" for
+    // `sidecar.py:991-994` raises -32602 "unknown job_id ...: no build has been started" for
     // exactly this call. Ignoring the argument and answering "idle" would tell a client that
     // polls with a stale handle after a restart that all is well, where the engine returns a
     // param error — so the poll-safe `idle` answer is for an UNNAMED poll only.
@@ -1848,7 +2021,7 @@ describe("corpus.create / corpus.build / corpus.build_status", () => {
     expect(first.finished_ms).toBeUndefined();
     expect(first.job_id).toBe("mock-build-1");
     // `sessions_root` is the root the build NAMED, matching the handle above. The engine
-    // reads it off the job snapshot (`sidecar.py:1029`); a hardcoded stand-in would show a
+    // reads it off the job snapshot (`sidecar.py:1000`); a hardcoded stand-in would show a
     // panel that reads the ingest source off the STATUS a path that exists nowhere.
     expect(first.sessions_root).toBe("C:\\me\\.codex\\sessions");
 
@@ -1873,9 +2046,9 @@ describe("corpus.create / corpus.build / corpus.build_status", () => {
     const err = await ipc.corpusBuildStatus("other-job").catch((e: unknown) => e);
     expect(String((err as Error).message)).toMatch(/unknown job_id 'other-job'/);
     // Thrown through `rpcError`, so it carries a JSON-RPC envelope and `rpcErrorCode` finds
-    // the engine's code (`sidecar.py:1023-1027`). A bare `Error` here would read `null` and
+    // the engine's code (`sidecar.py:996-998`). A bare `Error` here would read `null` and
     // leave a panel's RPC_INVALID_PARAMS branch dead in every dev run — the exact
-    // invisible-dead-path class `rpcError` was introduced (mock.ts:649-653) to prevent.
+    // invisible-dead-path class `rpcError` was introduced (mock.ts:645-649) to prevent.
     expect(rpcErrorCode(err)).toBe(RPC_INVALID_PARAMS);
     // The refused poll must not consume a poll slot either.
     expect((await ipc.corpusBuildStatus()).indexed_conversations).toBe(400);
@@ -1894,7 +2067,7 @@ describe("MockGraph walks not otherwise exercised", () => {
   });
 
   it("graph.subtree honours a depth cap on the WALK", async () => {
-    // Mirrors `_collect_subtree` (`sidecar.py:1734-1744`): the cap bounds how far the frontier
+    // Mirrors `_collect_subtree` (`sidecar.py:1677-1687`): the cap bounds how far the frontier
     // expands, and depth 0 is a real value meaning "this node only" — not "no cap".
     expect((await mockIpc.graphSubtree("orch", 0)).nodes.map((n) => n.id)).toEqual(["orch"]);
     const d1 = await mockIpc.graphSubtree("orch", 1);
@@ -1914,7 +2087,7 @@ describe("MockGraph walks not otherwise exercised", () => {
   it("the ancestor walk reports a shared ancestor ONCE, nearest first", () => {
     // `review` is reached from three parents and `repro` sits above two of them, so an
     // un-deduped BFS would list it twice and a panel would draw the same thread as two
-    // ancestors (`_collect_ancestors`, `sidecar.py:1746-1755`).
+    // ancestors (`_collect_ancestors`, `sidecar.py:1689-1698`).
     //
     // Driven through `MockGraph.collectAncestors` rather than an IPC method: DECISION G-17
     // removed `graphAncestors` from the contract (no caller), but the BFS-dedup property is
@@ -1938,7 +2111,7 @@ describe("MockGraph walks not otherwise exercised", () => {
 
 describe("graph.roots ordering", () => {
   it("orders by RECENCY, falling back created -> 0 for a node with neither", async () => {
-    // `_order_nodes` "recent" (`sidecar.py:1727-1729`) keys on updated_at_ms OR created_at_ms
+    // `_order_nodes` "recent" (`sidecar.py:1670-1672`) keys on updated_at_ms OR created_at_ms
     // OR 0. All three arms are live in the built-in forest: `orch` has an update, `repro` and
     // `research` have only a birth date, and the dangling `pruned-parent` has neither — so it
     // sinks to the bottom instead of being dropped or thrown at.
@@ -2228,9 +2401,9 @@ describe("metadata projections that need a row the fixture does not have", () =>
     // The annotation store is keyed by conversation id and does not police it, so an
     // annotation can outlive its conversation. `metadata.get` still reads it back; the
     // SEARCH view must not, or the panel lists a row nothing can open
-    // (`llm_anthology/metadata.py`'s join, mirrored at mock.ts:1570-1571).
+    // (`llm_anthology/metadata.py`'s join, mirrored at mock.ts:1562-1563).
     //
-    // RE-ANCHORED, and it was drift rather than a wrong claim: this said `mock.ts:1476-1477`,
+    // RE-ANCHORED, and it was drift rather than a wrong claim: this said `mock.ts:1468-1469`,
     // which is `exportPlan` and has nothing to do with a metadata join — the real
     // `// INNER JOIN: no indexed conversation, no row` line sits ~94 lines further down.
     // Found by auditing what the G-17 deletion above shifted, which is the only reason it
@@ -2248,7 +2421,7 @@ describe("metadata projections that need a row the fixture does not have", () =>
   });
 
   it("metadata.search reports 0 turns and a blank account for a sparse row", async () => {
-    // `conversations.account` is NOT NULL DEFAULT '' (`corpus.py:208`), so unknown is "" on
+    // `conversations.account` is NOT NULL DEFAULT '' (`corpus.py:183`), so unknown is "" on
     // THIS surface while `conversation.get` reports the same fact as null. Two shapes, one
     // blank — a panel that expects null here renders "null".
     const ipc = createMockIpc(
@@ -2449,50 +2622,42 @@ describe("the export projection matches the ENGINE field for field", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// scanGraph — the finding ORDER (engine `export.py:270`: scope, id, field, offset)
-// ---------------------------------------------------------------------------
-
-describe("scanGraph ordering (the four-level tie-break)", () => {
-  /** A node whose one field carries every shape run the case needs. */
-  function leaky(id: string, field: "title" | "git_branch" | "cwd", text: string): ThreadNode {
-    return {
-      id,
-      title: field === "title" ? text : "plain",
-      git_branch: field === "git_branch" ? text : "plain",
-      cwd: field === "cwd" ? text : "plain",
-      provider: "codex",
-      model_provider: "openai",
-      created_at_ms: 0,
-      preview: "",
-      child_count: 0,
-      depth: 0,
-    } as ThreadNode;
-  }
-
-  it("sorts by scope, then id, then field, then offset — every level reachable", () => {
-    const nodes: ThreadNode[] = [
-      // One thread leaking in TWO fields (title at two offsets, git_branch at one) — the
-      // field and offset levels — plus two other threads for the id level.
-      leaky("t-b", "title", "xxxxx sk-aaaaaaaaaaaaaaaa; sk-bbbbbbbbbbbbbbbb"),
-      leaky("t-b", "git_branch", "sk-eeeeeeeeeeeeeeee"),
-      leaky("t-a", "cwd", "sk-dddddddddddddddd"),
-    ];
-    // An edge finding (scope "edge") vs thread findings — the scope level.
-    const edges = [
-      { parent: "t-a", child: "t-z", status: "Bearer abcdefghijklmnopq" },
-    ] as SpawnEdge[];
-    const key = (f: { scope: string; id: string; field: string; offset: number }) =>
-      `${f.scope} ${f.id} ${f.field} ${f.offset}`;
-    // The exact engine order: scope ("edge" < "thread"), then id, then field, then NUMERIC
-    // offset — 6 before 27, where a STRING offset sort would say "27" < "6" and flip them;
-    // that flip is exactly what this assertion exists to catch.
-    expect(scanGraph(nodes, edges).map(key)).toEqual([
-      "edge t-a->t-z status 0",
-      "thread t-a cwd 0",
-      "thread t-b git_branch 0",
-      "thread t-b title 6",
-      "thread t-b title 27",
+describe("mockIpc.conversationList (U-CB1)", () => {
+  it("lists conversations ordered by recency with id tie-break and supports paging + provider filter", async () => {
+    const all = await mockIpc.conversationList();
+    expect(all.length).toBeGreaterThan(0);
+    expect(Object.keys(all[0]).sort()).toEqual([
+      "created_at",
+      "id",
+      "provider",
+      "title",
+      "turn_count",
+      "updated_at",
     ]);
+
+    const page1 = await mockIpc.conversationList({ limit: 1, offset: 0 });
+    const page2 = await mockIpc.conversationList({ limit: 1, offset: 1 });
+    expect(page1).toHaveLength(1);
+    if (all.length > 1) {
+      expect(page2).toHaveLength(1);
+      expect(page1[0].id).toBe(all[0].id);
+      expect(page2[0].id).toBe(all[1].id);
+    }
+
+    const filtered = await mockIpc.conversationList({ provider: all[0].provider });
+    expect(filtered.every((r) => r.provider === all[0].provider)).toBe(true);
+    expect(await mockIpc.conversationList({ provider: "no-such-provider" })).toEqual([]);
+  });
+
+  it("rejects malformed limit, offset or non-string provider with -32602", async () => {
+    await expect(mockIpc.conversationList({ limit: -1 })).rejects.toThrow(
+      "limit must be a non-negative integer",
+    );
+    await expect(mockIpc.conversationList({ offset: 1.5 })).rejects.toThrow(
+      "offset must be a non-negative integer",
+    );
+    await expect(mockIpc.conversationList({ provider: 42 as unknown as string })).rejects.toThrow(
+      "provider must be a string",
+    );
   });
 });

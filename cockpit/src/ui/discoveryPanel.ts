@@ -13,16 +13,33 @@
  *   * `built_index`   -> OPEN it. `open_corpus` takes exactly this path.
  *   * `session_store` -> IMPORT it, but ONLY when the finding actually supplies both
  *     parameters `corpus.build` requires. The engine defaults NEITHER `sessions_root` nor
- *     `codex_home` (`llm_anthology/sidecar.py:851-858` states the rule and names the
+ *     `codex_home` (`llm_anthology/sidecar.py:838-843` states the rule and names the
  *     measured reason; `:856-861` enforces that at least one source is named),
  *     deliberately, because defaulting the latter would read the user's live private store
  *     unasked. So a store whose finding names only one of them gets a stated reason, not a
  *     guessed default.
- *   * `export_file`   -> NOTHING but the fact it exists. There is no import RPC for a
- *     downloaded export: the sidecar's whole dispatch table (`sidecar.py:608-613`) has one
- *     ingest verb, `corpus.build`, and it runs `loaders.load_corpus`, which is Codex
- *     rollout logs plus a Codex state DB and nothing else (`llm_anthology/loaders.py:307`).
- *     Offering an "Import" button here would be inventing a capability.
+ *   * `export_file`   -> IMPORT it, naming the ONE `<provider>_export` parameter it maps to.
+ *     There is one ingest verb, `corpus.build`, and it runs TWO ingests: `loaders.load_corpus`
+ *     for the session stores AND `loaders.ingest_exports` for the downloaded exports
+ *     (`llm_anthology/sidecar.py:1107-1110`, both call sites, back to back).
+ *
+ *     THIS BULLET USED TO SAY THE OPPOSITE, and it was the load-bearing half of a defect
+ *     the owner reported as "it seems things are not yet functional". It read: there is no
+ *     import RPC for a downloaded export, `corpus.build` "runs `loaders.load_corpus`, which
+ *     is Codex rollout logs plus a Codex state DB and nothing else", so "offering an Import
+ *     button here would be inventing a capability". Every clause of that is now false, and
+ *     one of them was already false when written — `load_corpus` has taken `grok_root` and
+ *     `claude_root` for longer than this comment has existed. The engine's own note at
+ *     `sidecar.py:265-267` records the export seam being added *because* the app could not
+ *     import an export; it was never propagated across this boundary, and this comment, a
+ *     user-facing refusal string, the mock, the README and a GREEN TEST all went on
+ *     asserting the absence. Withholding a capability the engine has is exactly as
+ *     dishonest as inventing one it does not.
+ *
+ *     A `chatgpt_projects` / `gemini_harvest` companion path is NOT sent: discovery reports
+ *     neither, and each ALONE is refused -32602 by the engine (measured), because `specs` is
+ *     keyed on the primary `<provider>_export` (`sidecar.py:996-998`). Their eventual home is
+ *     an opt-in per-row control, unset by default.
  *
  * THE SPLIT. Same shape as `ui/corpusBar` and `ui/exportPanel`: pure derivations carry
  * every DECISION (what is actionable, how findings group and rank, what each of the two
@@ -34,14 +51,14 @@
  *
  *   * It does NOT gate the import on `detail.ingestable`, because that counter is a
  *     HAND-MAINTAINED capability flag in the engine's spec table and it has already been
- *     wrong once. `ItemPattern.ingestable` defaults to True (`discover.py:268`) and
- *     `detail.ingestable` is just the sum over the patterns that carry it (`discover.py:652`),
+ *     wrong once. `ItemPattern.ingestable` defaults to True (`discover.py:225`) and
+ *     `detail.ingestable` is just the sum over the patterns that carry it (`discover.py:572`),
  *     so today BOTH Codex rollout shapes count and the number equals the total. It read 0
- *     for months while `.zst` was flagged unreadable, and `discover.py:332-343` records both
+ *     for months while `.zst` was flagged unreadable, and `discover.py:285-295` records both
  *     the flip and the damage: the shipped panel told users their entire Codex history could
  *     not be imported, of a store the reader had just been fixed to glob whole
- *     (`adapters/codex_rollout.py:469-472`, measured 2043 `.zst` against 0 plain `.jsonl` at
- *     `adapters/codex_rollout.py:411-413`). A UI that gates on the flag inherits that
+ *     (`adapters/codex_rollout.py:416-419`, measured 2043 `.zst` against 0 plain `.jsonl` at
+ *     `adapters/codex_rollout.py:357-359`). A UI that gates on the flag inherits that
  *     staleness and understates the product as confidently as a wrong flag overstates it, so
  *     the counter is displayed — generically, with the rest of `detail` — and never obeyed.
  *     (The mock's discovery fixture still hardcodes `ingestable: 0` for its Codex store,
@@ -49,12 +66,24 @@
  *   * `detail` is rendered key-agnostically. Its keys are provider-specific and adding a
  *     provider is a table edit in the engine (`discover.py:48-51`), so a renderer built
  *     around a fixed key set would silently drop whatever a new provider reports.
+ *   * IMPORTING CREATES ITS INDEX AT A DEFAULT PATH AND ASKS NOBODY. The first line of this
+ *     note says the app's one route to a corpus "used to be naming a SQLite index in a file
+ *     dialog"; until this change that was still half true, because the FIRST import opened a
+ *     native "Create corpus index" save dialog and made the user choose where `anthology.db`
+ *     lives. The owner reported exactly that screen. `app_info` has resolved the DECISION
+ *     G-10 default since CF-1 (`cockpit/src-tauri/src/lib.rs:49-62`, `:546-577`) and nothing
+ *     on this side of the boundary read it — the same unwired-mechanism shape as the export
+ *     seam above, one layer out. {@link DiscoveryPanelController.resolveDestination} now
+ *     consumes it, and the dialog is DEMOTED rather than deleted: it is the fallback when
+ *     resolution genuinely fails, and it is one press of {@link CHANGE_DESTINATION_LABEL}
+ *     away when the user wants a different location.
  */
 
 import { save } from "@tauri-apps/plugin-dialog";
 
 import { engineErrorText } from "./errors";
 import type {
+  AppInfo,
   BuildParams,
   BuildStatus,
   CreateCorpusResult,
@@ -92,13 +121,56 @@ export const NOTHING_FOUND_LABEL =
   "No AI session data found in the usual places. Use “Open corpus…” in the top bar to " +
   "choose a corpus index yourself.";
 
-/** Why a downloaded export is listed but offers no action. */
-export const EXPORT_NO_IMPORT_REASON =
-  "Detected. This app cannot import a downloaded export yet — its only import reads Codex " +
-  "session stores.";
-
 /** Why a source of an unrecognised kind is listed but offers no action. */
 export const UNKNOWN_KIND_REASON = "Detected. This app has no action for this kind of source yet.";
+
+/** The control that demotes the save dialog from compulsory to optional. */
+export const CHANGE_DESTINATION_LABEL = "Change…";
+
+// ---------------------------------------------------------------------------
+// pure derivations — where a NEW index goes when nothing is attached
+// ---------------------------------------------------------------------------
+
+/**
+ * The default corpus index out of an `app_info` reply, or null when there is no answer.
+ *
+ * Null is a real outcome, not a defensive stub. `locations` and `locations_error` are BOTH
+ * always present with exactly one null (`cockpit/src-tauri/src/lib.rs:26-29`, `:49-53`), and
+ * resolution genuinely fails in a stripped environment with neither `%LOCALAPPDATA%` nor
+ * `%USERPROFILE%` (`lib.rs:604-610`). A blank string counts as no answer too: the field
+ * crosses the wire through `to_string_lossy` (`lib.rs:443`), so "present" and "useful" are
+ * different questions.
+ *
+ * MEASURED on this machine rather than assumed, because the whole zero-dialog behaviour
+ * rests on this being answerable in practice and not merely in principle
+ * (`.scratch/perfect/_probe_cbdialog_locations.ps1`): `%LOCALAPPDATA%` is set, survives
+ * `reject_roaming`, and the derived
+ * `%LOCALAPPDATA%\LLM Anthology\anthology.sqlite` is absolute, non-UNC and on a DRIVE_FIXED
+ * volume whose parent directory already exists. UNVERIFIED on a domain profile whose
+ * `%LOCALAPPDATA%` is redirected to a share — the settling experiment is to run that probe
+ * there and read the drive type; the fallback below is what covers it either way.
+ */
+export function defaultIndexPath(info: AppInfo): string | null {
+  const resolved = info.locations?.index_path;
+  if (typeof resolved !== "string" || resolved.trim() === "") return null;
+  return resolved;
+}
+
+/**
+ * The sentence that replaces the dialog.
+ *
+ * Removing a prompt is only an improvement if the app then SAYS what it decided. A silent
+ * default is worse than the dialog it replaced: the user would have a corpus index somewhere
+ * they never chose and cannot name. So the path is stated in full — not shortened to its
+ * basename the way a row's `detail` is — and the override control is named in the same
+ * breath, because a default nobody can see how to change is a jail rather than a default.
+ */
+export function destinationNote(indexPath: string): string {
+  return (
+    `A new corpus index will be created at ${indexPath}. ` +
+    `Press “${CHANGE_DESTINATION_LABEL}” to keep it somewhere else.`
+  );
+}
 
 // ---------------------------------------------------------------------------
 // pure derivations — time
@@ -109,8 +181,8 @@ export const UNKNOWN_KIND_REASON = "Detected. This app has no action for this ki
  *
  * Two conversions in one, and both have bitten this codebase's neighbours: discovery is
  * the only surface here that reports seconds while every other timestamp is `_ms`, and it
- * reports `0.0` — never null — when nothing datable was seen (`discover.py:663` for a store,
- * and `_mtime`'s own fallback at `discover.py:886`). Passing
+ * reports `0.0` — never null — when nothing datable was seen (`discover.py:583` for a store,
+ * and `_mtime`'s own fallback at `discover.py:788`). Passing
  * that 0 to `new Date()` yields 1 January 1970, which reads as a real (and very wrong)
  * date rather than as "no date".
  */
@@ -208,7 +280,7 @@ export function kindLabel(kind: string): string {
  * One `detail` value as display text, or null to omit the key entirely.
  *
  * Omission is meaningful, not tidying: the engine writes `state_db: ""` for a marker file
- * it did NOT find (`discover.py:644`), so rendering the empty string would assert the
+ * it did NOT find (`discover.py:564`), so rendering the empty string would assert the
  * opposite of what it means. A path value is shortened to its final segment because the
  * row already carries the full location.
  */
@@ -284,7 +356,7 @@ function detailString(detail: Record<string, unknown>, key: string): string {
  * have them.
  *
  * The derivation is STRUCTURAL rather than a provider name-check, because the structure is
- * exactly what encodes the difference. `discover.py:662` names a store finding's `path`
+ * exactly what encodes the difference. `discover.py:582` names a store finding's `path`
  * from its spec's `report` field, and `:578` carries the item tree alongside it: a
  * `report="base"` store (Codex) names its BASE, with the item tree separate in
  * `detail.items_root` — so `path` is the Codex home and
@@ -294,13 +366,13 @@ function detailString(detail: Record<string, unknown>, key: string): string {
  *
  * That second case is not a gap worth papering over with a default: `corpus.build` would
  * then be pointed at a Claude Code transcript directory, where `ingest_sessions` globs
- * `rollout-*.jsonl` (`adapters/codex_rollout.py:469-472`) and matches nothing — a build
+ * `rollout-*.jsonl` (`adapters/codex_rollout.py:416-419`) and matches nothing — a build
  * that reports complete success having imported zero conversations — the exact outcome the
  * engine's own docstring calls out, having added an existing-directory check to stop it
- * (`sidecar.py:862-870`).
+ * (`sidecar.py:845-847`).
  *
  * KNOWN LIMIT, stated rather than hidden: this reads a base-reporting store as
- * Codex-shaped. That is true of every store in the shipped table (`discover.py:318-392`
+ * Codex-shaped. That is true of every store in the shipped table (`discover.py:271-333`
  * has exactly one of each), but a future base-reporting NON-Codex store would be offered an
  * import it cannot satisfy. The settling check is a new `StoreSpec` row: if one is ever
  * added with `report="base"`, this rule needs a capability field from the engine instead.
@@ -331,7 +403,7 @@ const CLAUDE_CODE_PROVIDER = "claude-code";
 /**
  * The subdir-reporting stores the ENGINE can actually ingest, each mapped to the
  * `corpus.build` parameter that names it. Both take the finding's `path` verbatim, because
- * `discover.py:724` sets `path = scan_root` for `report="subdir"` and that IS the root the
+ * `discover.py:644` sets `path = scan_root` for `report="subdir"` and that IS the root the
  * adapter's `ingest_sessions` takes — so neither needs derivation beyond being named.
  *
  * This is the stopgap the block above describes, and it is now visibly one: what was a
@@ -348,9 +420,94 @@ const SUBDIR_IMPORTABLE: ReadonlyArray<readonly [string, keyof BuildParams]> = [
   [CLAUDE_CODE_PROVIDER, "claude_root"],
 ];
 
+/**
+ * The DOWNLOADED-EXPORT providers, each mapped to the one `corpus.build` parameter that names
+ * it. The sibling of {@link SUBDIR_IMPORTABLE}, and a better-founded table than that one.
+ *
+ * The mapping is not a guess and not maintained by hand: it is mechanically
+ * `<provider>_export`, which is how the engine derives its own key set
+ * (`_EXPORT_KEYS` from `_EXPORT_PARAMS`, `llm_anthology/sidecar.py:277-279`). The four
+ * providers are 1:1 with `loaders.EXPORT_PROVIDERS`, and that pairing is ALREADY GATED on the
+ * Python side by `tests/test_sidecar_build.py::test_the_export_params_match_the_loader_
+ * vocabulary` — so a fifth export provider cannot be added to the engine without a test
+ * naming it, which is the property `SUBDIR_IMPORTABLE` lacks.
+ *
+ * Written as a derivation rather than four literal pairs on purpose: a literal table would let
+ * `["gemini", "chatgpt_export"]` typecheck, and a provider-to-wrong-key row is precisely the
+ * silent mis-import this file's ambiguity handling exists to make visible.
+ */
+const EXPORT_PROVIDERS = ["chatgpt", "claude", "codex", "gemini"] as const;
+
+type ExportProvider = (typeof EXPORT_PROVIDERS)[number];
+
+const EXPORT_IMPORTABLE: ReadonlyArray<readonly [ExportProvider, keyof BuildParams]> =
+  EXPORT_PROVIDERS.map((provider) => [provider, `${provider}_export`] as const);
+
+/**
+ * The sentence a row shows when discovery could not tell which provider a file belongs to;
+ * empty when it could.
+ *
+ * `discover.py` emits ONE FINDING PER MATCHING SPEC and records the rivals in
+ * `detail.ambiguous_with` (`discover.py:719-724`), so an ambiguous `conversations.json`
+ * arrives as two findings that land in two different provider groups. Neither is wrong to
+ * offer — the file IS one of them — but exactly one import will index anything, and the two
+ * rows are otherwise indistinguishable on screen. Naming the rival is the cheapest honest fix:
+ * it does not guess, and it tells the user what to try if the first pick indexes nothing.
+ *
+ * NOT a refusal. Refusing both would withhold the capability over a distinction the engine
+ * makes cheaply and non-destructively (a wrong pick indexes 0 and changes nothing else), and
+ * `buildOutcomeMessage` already reports a zero-count import as the non-success it is.
+ */
+export function ambiguityNote(finding: DiscoveryFinding): string {
+  const rivals = finding.detail["ambiguous_with"];
+  if (!Array.isArray(rivals) || rivals.length === 0) return "";
+  const names = rivals.map((r) => (typeof r === "string" ? r : String(r))).join(", ");
+  return (
+    `This file also matches ${names}, so which provider wrote it is a guess. Importing it as ` +
+    `${finding.provider} is safe to try — a wrong guess indexes no conversations and changes ` +
+    "nothing else."
+  );
+}
+
+/**
+ * An EXPORT finding -> the one `<provider>_export` parameter, or a stated reason.
+ *
+ * Separate from the store derivation below, and reached BEFORE it, because an export finding
+ * carries no `items_root` at all: its whole `detail` is `{size_bytes, ambiguous_with?}`
+ * (`discover.py:719-724`). Running the store rule over it refuses every export for missing a
+ * field its provider does not report — which is not a hypothetical, it is what the
+ * `items_root === ""` early return did on the first attempt at this change.
+ *
+ * The path is passed VERBATIM. Not the parent directory "to pick up shards": the engine
+ * already matches `conversations-*.json` (`discover.py:349-351`), `ingest_exports` is
+ * idempotent per file, and a DIRECTORY handed to a claude export risks the recursive `.js`
+ * fallback glob that `loaders.py:948-954` records as having once added ~30 junk conversations.
+ * (Spelled in prose, not as the literal pattern: its `*` + `/` sequence closes a block comment
+ * and the first draft of this docstring broke the build.)
+ */
+function deriveExportParams(
+  finding: DiscoveryFinding,
+): { build: BuildParams; missing: "" } | { build: null; missing: string } {
+  const importable = EXPORT_IMPORTABLE.find(([provider]) => finding.provider === provider);
+  if (importable === undefined) {
+    // A fifth export provider in `discover.PROVIDERS` with no engine parameter behind it.
+    // Naming it beats sending `${provider}_export` and letting the engine refuse: the RPC
+    // would fail with a -32602 the user cannot act on, whereas this says which provider.
+    return {
+      build: null,
+      missing:
+        `this app cannot import a ${finding.provider} export yet — it reads ChatGPT, Claude, ` +
+        "Codex and Gemini exports",
+    };
+  }
+  return { build: { [importable[1]]: finding.path }, missing: "" };
+}
+
 export function deriveBuildParams(
   finding: DiscoveryFinding,
 ): { build: BuildParams; missing: "" } | { build: null; missing: string } {
+  // KIND FIRST. The store rules below all read `detail.items_root`, which only a store has.
+  if (finding.kind === "export_file") return deriveExportParams(finding);
   const itemsRoot = detailString(finding.detail, "items_root");
   if (itemsRoot === "") {
     return {
@@ -392,19 +549,36 @@ export interface ActionContext {
 }
 
 /**
- * A finding -> the one thing the app may honestly offer for it.
+ * The import button's text.
  *
- * The import label changes with `corpusAttached` because the two flows differ in what they
- * do to the user's data: with nothing attached the app must first CREATE an index, so the
- * label ends in an ellipsis to signal it will ask where; with a corpus already open the
- * import lands in that one, and saying so prevents an import silently joining a corpus the
- * user forgot was attached.
+ * `corpusAttached` changes it because the two flows differ in what they do to the user's data:
+ * with nothing attached the app must first CREATE an index, so the label ends in an ellipsis to
+ * signal it will ask where; with a corpus already open the import lands in that one, and saying
+ * so prevents an import silently joining a corpus the user forgot was attached.
+ *
+ * `qualifier` names the PROVIDER, and only when the finding is ambiguous. Two findings over one
+ * ambiguous file render in two groups, and a bare "Import…" on both gives the user two
+ * identical buttons over the same path with nothing to choose by; "Import as chatgpt…" beside
+ * "Import as claude…" is the same information the engine has, on screen. An unambiguous row
+ * keeps the short label — qualifying every button would spend the distinction on the 99% of
+ * rows that do not need it.
+ */
+function importLabel(ctx: ActionContext, qualifier: string): string {
+  const verb = qualifier === "" ? "Import" : `Import as ${qualifier}`;
+  return ctx.corpusAttached ? `${verb} into open corpus` : `${verb}…`;
+}
+
+/**
+ * A finding -> the one thing the app may honestly offer for it.
  */
 export function deriveAction(finding: DiscoveryFinding, ctx: ActionContext): DiscoveryAction {
   if (finding.kind === "built_index") {
     return { kind: "open", label: "Open", enabled: true, reason: "", build: null };
   }
-  if (finding.kind === "session_store") {
+  // A store and an export share this arm now. They differ only in how the parameters are
+  // derived — which is `deriveBuildParams`'s job, not this one's — and folding them together is
+  // what stops a THIRD ingestable kind arriving as a copy of the refusal branch again.
+  if (finding.kind === "session_store" || finding.kind === "export_file") {
     const derived = deriveBuildParams(finding);
     if (derived.build === null) {
       return {
@@ -417,19 +591,10 @@ export function deriveAction(finding: DiscoveryFinding, ctx: ActionContext): Dis
     }
     return {
       kind: "import",
-      label: ctx.corpusAttached ? "Import into open corpus" : "Import…",
+      label: importLabel(ctx, ambiguityNote(finding) === "" ? "" : finding.provider),
       enabled: true,
       reason: "",
       build: derived.build,
-    };
-  }
-  if (finding.kind === "export_file") {
-    return {
-      kind: "none",
-      label: "",
-      enabled: false,
-      reason: EXPORT_NO_IMPORT_REASON,
-      build: null,
     };
   }
   return { kind: "none", label: "", enabled: false, reason: UNKNOWN_KIND_REASON, build: null };
@@ -442,9 +607,9 @@ export function deriveAction(finding: DiscoveryFinding, ctx: ActionContext): Dis
 /**
  * Presentation rank by kind: openable now, then importable, then merely present.
  *
- * Mirrors the engine's own `_KIND_RANK` (`discover.py:78`) — but it is re-stated here
+ * Mirrors the engine's own `_KIND_RANK` (`discover.py:77`) — but it is re-stated here
  * rather than relied upon, because the engine sorts survivors by `(kind, provider, path)`
- * (`discover.py:920-922`) whereas a person wants the NEWEST first within a group. The two
+ * (`discover.py:819-820`) whereas a person wants the NEWEST first within a group. The two
  * orderings genuinely differ, so the UI re-sorts instead of rendering wire order.
  */
 function kindRank(kind: string): number {
@@ -465,6 +630,16 @@ export interface DiscoveryRow {
   summary: string;
   /** The generically-rendered `detail` line; empty when nothing renders. */
   detail: string;
+  /**
+   * A sentence about THIS row that the generic `detail` line cannot express; empty for almost
+   * every row. Today it carries exactly one thing: {@link ambiguityNote}.
+   *
+   * Separate from `detail` because `detail` is deliberately key-AGNOSTIC (see the module note)
+   * and therefore renders `ambiguous_with claude` — the raw engine key, which states the fact
+   * without saying what to do about it. A row whose action is a coin-flip needs prose, and prose
+   * about a specific key is exactly what the generic renderer must not start doing.
+   */
+  note: string;
   action: DiscoveryAction;
 }
 
@@ -499,7 +674,7 @@ export interface DiscoveryGroup {
  *   and one click away.
  *
  *   `capNote` -> a SENTENCE, never a button. The ENGINE capped the group at
- *   `DEFAULT_MAX_PER_GROUP` before the UI saw anything (`discover.py:107`, `:883`), so
+ *   `DEFAULT_MAX_PER_GROUP` before the UI saw anything (`discover.py:106`, `:785`), so
  *   items exist on disk that are in NO list here and that no click can reveal. Putting
  *   that text on a control would promise a reveal that cannot happen; folding it into
  *   "+20 more" would report an unknown shortfall as a known one.
@@ -588,10 +763,7 @@ export function groupFindings(result: DiscoveryResult, options: GroupOptions): D
     if (rank !== 0) return rank;
     const recency = newestOf(b) - newestOf(a);
     if (recency !== 0) return recency;
-    // Branch-free three-way form: group keys come off distinct Map buckets, so equals
-    // never reaches the comparator — a ternary chain's `0` arm would be a dead branch
-    // the 100%-coverage gate cannot measure.
-    return Number(a.key > b.key) - Number(a.key < b.key);
+    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
   });
 }
 
@@ -609,6 +781,7 @@ function toRow(finding: DiscoveryFinding, options: GroupOptions): DiscoveryRow {
     parent,
     summary: `${countLabel(finding)} · ${age} · ${finding.confidence} confidence`,
     detail: detailSummary(finding.detail),
+    note: ambiguityNote(finding),
     action: deriveAction(finding, { corpusAttached: options.corpusAttached }),
   };
 }
@@ -658,7 +831,7 @@ export type PollOutcome = "continue" | "terminal" | "timeout";
  *
  * Anything that is not `running` is terminal — `done` and `failed` obviously, but also
  * `idle`, which `corpus.build_status` reports when it holds no job at all
- * (`llm_anthology/sidecar.py:1000-1002`). Treating `idle` as "keep waiting" would spin forever
+ * (`llm_anthology/sidecar.py:973-975`). Treating `idle` as "keep waiting" would spin forever
  * against an engine that has nothing to report.
  */
 export function pollOutcome(state: string, elapsedMs: number, limits: PollLimits): PollOutcome {
@@ -685,6 +858,30 @@ export function buildOutcomeMessage(status: BuildStatus): string {
     status.errors.length > 0
       ? ` ${groupDigits(status.errors.length)} ${status.errors.length === 1 ? "file" : "files"} could not be read and ${status.errors.length === 1 ? "was" : "were"} skipped.`
       : "";
+  if (status.state === "done" && status.indexed_conversations === 0) {
+    // A CLEAN COMPLETION THAT IMPORTED NOTHING is its own outcome, and it must not read as
+    // success. It is what a wrong-provider pick over an ambiguous export produces — the
+    // adapter reads the file, recognises none of it, and the job finishes with `state: "done"`
+    // and an EMPTY error list (MEASURED in-process: a valid-JSON non-ChatGPT file under
+    // `chatgpt_export` gave exactly that). So neither `state` nor `errors` distinguishes it,
+    // and the old wording — "Import finished — 0 conversations in the corpus." — was
+    // technically true while reading as a completed import, which is the one thing this line
+    // must never do.
+    //
+    // Deliberately shares NO PREFIX with the success sentence. "Import finished but added no
+    // conversations" was the first wording and it fails its own test: `not.toContain("Import
+    // finished")` is the invariant worth having, because a UI that truncates, or a reader
+    // skimming, sees the first two words and reads a completed import. Disjoint strings make
+    // that impossible rather than unlikely.
+    //
+    // Says what to try, because both live causes are actionable: the wrong side of an
+    // ambiguous file, or a source that no longer holds what it did.
+    return (
+      "Nothing was imported — the engine read the source and recognised no conversations in " +
+      `it.${skipped} If this file matched more than one provider, try importing it as the ` +
+      "other one."
+    );
+  }
   if (status.state === "done") {
     return `Import finished — ${groupDigits(status.indexed_conversations)} conversations in the corpus.${skipped}`;
   }
@@ -710,6 +907,18 @@ export interface DiscoveryIpc {
   createCorpus(indexPath: string): Promise<CreateCorpusResult>;
   corpusBuild(params: BuildParams): Promise<{ job_id: string }>;
   corpusBuildStatus(jobId?: string): Promise<BuildStatus>;
+  /**
+   * OPTIONAL, unlike the five above, and the asymmetry is the one `ui/corpusBar`'s
+   * `CorpusIpc.appInfo` already carries. The panel cannot do its job without discovery and
+   * build; it works — degraded, via the save dialog — without knowing where the app would
+   * put an index of its own. Keeping it optional also means every narrowed fake that
+   * predates this still satisfies the interface, so the fallback arm is exercised by the
+   * whole existing suite rather than by one bespoke test.
+   *
+   * The real `IpcClient` declares it NON-optional (`ipc/types.ts:1201`), so the shipped app
+   * always takes the zero-dialog path.
+   */
+  appInfo?: () => Promise<AppInfo>;
 }
 
 /** The environment seams: the clock, the timer, and the destination picker. */
@@ -738,6 +947,17 @@ export interface DiscoveryView {
   emptyLabel: string;
   /** One line of progress, outcome, or refusal. Never a raw engine string. */
   status: string;
+  /**
+   * Where an import would CREATE its index, or "" when there is nothing to say — either
+   * because a corpus is already attached (the import lands in that one and creates nothing)
+   * or because no default could be resolved (the save dialog will ask instead).
+   *
+   * DERIVED, never patched: {@link DiscoveryPanelController.emit} recomputes it on every
+   * transition from the attach state and the resolved default. A field a caller had to
+   * remember to include would go stale in exactly the arm that matters — the first paint
+   * after a corpus attaches.
+   */
+  destination: string;
   /** True while an engine call is in flight; the shell disables its controls. */
   busy: boolean;
   /**
@@ -770,6 +990,7 @@ function initialView(): DiscoveryView {
     notes: [],
     emptyLabel: "",
     status: "",
+    destination: "",
     busy: false,
     needsAttention: false,
   };
@@ -784,7 +1005,7 @@ function initialView(): DiscoveryView {
  * re-entrant call while one is in flight is ignored rather than queued, so a double-click
  * on "Import" cannot start two builds — which the engine would refuse anyway, with a
  * BUILD_IN_PROGRESS naming a job id the user never knew existed
- * (`llm_anthology/sidecar.py:915-919`).
+ * (`llm_anthology/sidecar.py:892-896`).
  */
 export class DiscoveryPanelController {
   private view: DiscoveryView = initialView();
@@ -793,6 +1014,14 @@ export class DiscoveryPanelController {
   /** The last scan, kept so a corpus-attach or an expand re-derives without re-scanning. */
   private result: DiscoveryResult | null = null;
   private attached: string | null = null;
+  /**
+   * Where a new index would go: the `app_info` default, or a destination the user picked
+   * explicitly. Null until resolved, and null FOREVER once {@link destinationAsked} is set
+   * and the answer was "there isn't one".
+   */
+  private destination: string | null = null;
+  /** Whether `app_info` has been consulted, so a shell that cannot answer is asked once. */
+  private destinationAsked = false;
   private readonly expanded = new Set<string>();
   private readonly limits: PollLimits;
 
@@ -814,8 +1043,106 @@ export class DiscoveryPanelController {
     // patch still wins. Without the reset the merge would carry a previous run's unread-
     // outcome marker forward and pin the panel open forever: import 2 skipped files, then
     // open a different corpus, and that unrelated success would inherit the marker.
-    this.view = { ...this.view, needsAttention: false, ...patch };
+    //
+    // `destination` is RECOMPUTED here for the opposite reason: it is derived from state no
+    // patch carries (the attach, and whether the default has resolved yet), so deriving it
+    // once at the single exit point is what keeps it from going stale in the arm nobody
+    // remembers — the paint immediately after a corpus attaches.
+    this.view = {
+      ...this.view,
+      needsAttention: false,
+      destination: this.destinationText(),
+      ...patch,
+    };
     this.onChange(this.view);
+  }
+
+  /** The destination to DISPLAY: nothing while a corpus is attached, nothing until resolved. */
+  private destinationText(): string {
+    if (this.attached !== null) return "";
+    return this.destination ?? "";
+  }
+
+  /**
+   * The `app_info` default, resolved at most once.
+   *
+   * FAIL-OPEN AT EVERY STEP, like `corpusBar.hintDefaultIndex`: the method may be absent (a
+   * narrowed fake, or a shell older than the command), the call may reject, and resolution
+   * itself may legitimately fail. None of those is worth a visible error, because each one
+   * lands on a working fallback — the save dialog this change demoted, not deleted.
+   *
+   * Memoised on `destinationAsked` rather than on the value, so a failed resolution is not
+   * retried on every import. An explicit override sets `destination` directly and therefore
+   * short-circuits here on the first line.
+   */
+  private async ensureDestination(): Promise<string | null> {
+    if (this.destination !== null) return this.destination;
+    if (this.destinationAsked) return null;
+    this.destinationAsked = true;
+    const ask = this.ipc.appInfo;
+    if (ask === undefined) return null;
+    try {
+      this.destination = defaultIndexPath(await ask.call(this.ipc));
+    } catch {
+      this.destination = null;
+    }
+    return this.destination;
+  }
+
+  /**
+   * Where this import's new index goes — WITHOUT a dialog whenever that is answerable.
+   *
+   * This is the whole of the owner's C-B complaint, in five lines. The panel used to open a
+   * native "Create corpus index" save dialog on every first import and make the user choose
+   * where `anthology.db` lives — a decision they have no basis to make, about a file whose
+   * location the app already knew. `app_info` has resolved the DECISION G-10 default since
+   * CF-1 and nothing on this side of the boundary read it.
+   *
+   * The dialog remains the fallback rather than being removed, because "no default" is a
+   * state the engine can genuinely report and a guessed path is worse than a prompt.
+   */
+  private async resolveDestination(): Promise<string | null> {
+    const known = await this.ensureDestination();
+    if (known !== null) return known;
+    this.emit({
+      phase: "working",
+      status: "Choose where to keep the new corpus index…",
+      busy: true,
+    });
+    return this.deps.chooseDestination();
+  }
+
+  /**
+   * Open the picker on purpose, and adopt whatever it returns as the destination.
+   *
+   * The override half of the contract: a default the user cannot see how to change is not a
+   * default. Single-flight like every other entry point here — a picker opened mid-import
+   * would be choosing a destination for a build that has already been started elsewhere —
+   * and a dismissal is a no-op, so the previous default survives it.
+   *
+   * It deliberately does NOT repaint `busy` while the picker is open, unlike
+   * {@link resolveDestination}'s fallback arm. Two reasons, and the second is the load-bearing
+   * one: the guard above already makes a second press a no-op, and an emit here would have to
+   * carry `status` too — which would silently erase a failure line the user is still reading
+   * (a create-then-decline leaves `phase: "error"` with nothing attached, i.e. with this
+   * control visible). Cosmetically the button stays enabled behind a native modal for the
+   * duration; UNVERIFIED whether Tauri's `save()` blocks webview input on every Windows
+   * shell, and the settling experiment is a click-through attempt against the running app.
+   */
+  async changeDestination(): Promise<void> {
+    if (this.busy || this.disposed) return;
+    this.busy = true;
+    try {
+      const chosen = await this.deps.chooseDestination();
+      if (this.disposed || chosen === null) return;
+      this.destination = chosen;
+      // An explicit choice supersedes the unasked default, so the engine is never consulted
+      // afterwards — otherwise a later `ensureDestination` could overwrite the user's pick.
+      this.destinationAsked = true;
+      this.emitRegroup();
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** Re-derive the rendered groups from the last scan (after an attach or an expand). */
@@ -882,6 +1209,11 @@ export class DiscoveryPanelController {
       const result = await this.ipc.discoverSources();
       if (this.disposed) return;
       this.result = result;
+      // Resolved HERE and not lazily at import time, so the destination is on screen before
+      // the user presses anything. A default that only appears after the decision has been
+      // made is not a default the user got to see.
+      await this.ensureDestination();
+      if (this.disposed) return;
       const groups = this.regroup();
       this.emit({
         phase: "ready",
@@ -945,8 +1277,8 @@ export class DiscoveryPanelController {
    *
    * That first step is not optional: `corpus.build` is forwarded only when a corpus is
    * already attached (`cockpit/src-tauri/src/lib.rs:35-45`), the engine re-checks that
-   * itself (`sidecar.py:871` calling `_require_corpus`, `sidecar.py:709-712`), and it
-   * additionally refuses an index it cannot reopen from disk (`sidecar.py:910-912`).
+   * itself (`sidecar.py:848` calling `_require_corpus`, `sidecar.py:701-703`), and it
+   * additionally refuses an index it cannot reopen from disk (`sidecar.py:887-889`).
    * Firing the build anyway
    * on a fresh install would surface the engine's internal "no corpus attached: call
    * open_corpus first" — the exact leak `ui/errors` exists to stop.
@@ -955,20 +1287,19 @@ export class DiscoveryPanelController {
     this.busy = true;
     try {
       if (this.attached === null) {
-        this.emit({
-          phase: "working",
-          status: "Choose where to keep the new corpus index…",
-          busy: true,
-        });
-        const dest = await this.deps.chooseDestination();
+        const dest = await this.resolveDestination();
         if (this.disposed) return;
         if (dest === null) {
           // Dismissed. A no-op, not a failure — nothing was created and nothing changed.
+          // Only reachable through the FALLBACK dialog: a resolved default never returns
+          // null, which is why the zero-dialog path cannot end here.
           this.emit({ phase: "ready", status: "", busy: false });
           return;
         }
         const { name } = pathSummary(dest);
-        this.emit({ status: `Creating ${name}…` });
+        // `phase` and `busy` are named rather than inherited: with a resolved default there
+        // was no preceding "Choose where…" emit to inherit them from.
+        this.emit({ phase: "working", status: `Creating ${name}…`, busy: true });
         await this.ipc.createCorpus(dest);
         const opened = await this.ipc.openCorpus(dest);
         if (!opened.ok) throw new Error(`the engine did not attach ${dest}`);
@@ -1074,6 +1405,8 @@ export class DiscoveryPanel {
   private shell: {
     status: HTMLElement;
     dismiss: HTMLButtonElement;
+    destination: HTMLElement;
+    change: HTMLButtonElement;
     notes: HTMLElement;
     groups: HTMLElement;
   } | null = null;
@@ -1156,6 +1489,25 @@ export class DiscoveryPanel {
     dismiss.hidden = true;
     dismiss.addEventListener("click", () => this.controller.acknowledge());
 
+    // WHERE a new index would go, and the control that changes it. Created AFTER `dismiss`
+    // on purpose: this button reuses `.discovery-action` for its STYLE exactly as Dismiss
+    // does, and a bare `.discovery-action` selector finds whichever came first — a fact the
+    // suite pins ("scopes a row's action away from the Dismiss button"). Inserting ahead of
+    // Dismiss would silently steal that selector.
+    //
+    // Both are toggled with `hidden` rather than created and destroyed, so the destination
+    // line keeps a stable node across repaints for the same reason the status line does.
+    const destination = document.createElement("p");
+    destination.className = "discovery-destination muted";
+    destination.hidden = true;
+
+    const change = document.createElement("button");
+    change.type = "button";
+    change.className = "discovery-action discovery-change-destination";
+    change.textContent = CHANGE_DESTINATION_LABEL;
+    change.hidden = true;
+    change.addEventListener("click", () => void this.controller.changeDestination());
+
     const notes = document.createElement("p");
     notes.className = "discovery-notes muted";
 
@@ -1164,8 +1516,8 @@ export class DiscoveryPanel {
 
     this.container.setAttribute("role", "group");
     this.container.setAttribute("aria-labelledby", "discovery-title");
-    this.container.replaceChildren(heading, status, dismiss, notes, groups);
-    this.shell = { status, dismiss, notes, groups };
+    this.container.replaceChildren(heading, status, dismiss, destination, change, notes, groups);
+    this.shell = { status, dismiss, destination, change, notes, groups };
     return this.shell;
   }
 
@@ -1183,6 +1535,13 @@ export class DiscoveryPanel {
     // Offered ONLY while the panel is held open, because dismissing is then the only way
     // out — nothing else will collapse a panel whose outcome has not been read.
     shell.dismiss.hidden = !view.needsAttention;
+    // "" means there is nothing honest to say — a corpus is attached, so no index will be
+    // created, or no default resolved, so the dialog will ask. Both hide the pair.
+    const named = view.destination !== "";
+    shell.destination.hidden = !named;
+    shell.destination.textContent = named ? destinationNote(view.destination) : "";
+    shell.change.hidden = !named;
+    shell.change.disabled = view.busy;
     shell.notes.textContent = view.notes.join(" ");
     shell.groups.replaceChildren(
       ...(view.emptyLabel !== "" ? [this.renderEmpty(view.emptyLabel)] : []),
@@ -1255,6 +1614,15 @@ export class DiscoveryPanel {
     summary.textContent = row.detail === "" ? row.summary : `${row.summary} · ${row.detail}`;
 
     text.append(name, where, summary);
+    // Appended only when there IS one, so `.discovery-row-note` being absent is itself the
+    // assertion that this row is unambiguous — an always-present empty span would make the
+    // two cases indistinguishable to a test and to a screen reader alike.
+    if (row.note !== "") {
+      const note = document.createElement("span");
+      note.className = "discovery-row-note muted";
+      note.textContent = row.note;
+      text.appendChild(note);
+    }
     el.appendChild(text);
 
     if (row.action.kind === "none") {

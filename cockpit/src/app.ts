@@ -26,6 +26,12 @@ import {
   type PositionedGraph,
 } from "./graph/layout";
 import { knownProviders, providerTint } from "./graph/palette";
+import {
+  conversationsStatus,
+  loadAllConversations,
+  mountConversationsList,
+  renderConversationsBrowse,
+} from "./ui/conversationBrowse";
 import { CorpusBar, corpusLabel, localCorpusStore, type CorpusStore } from "./ui/corpusBar";
 import { DedupPanel } from "./ui/dedupPanel";
 import { mountDiagnosticsButton, systemClipboardWrite } from "./ui/diagnostics";
@@ -86,8 +92,10 @@ function mountRootsStatus(list: HTMLElement): HTMLElement {
 export class CockpitApp {
   private readonly canvas: SpawnTreeCanvas;
   private readonly engine = new ElkLayoutEngine();
+  private readonly rootsListEl = requireEl("roots-list");
   private readonly rootsList: VirtualList<ThreadNode>;
-  /** Says how many threads the list holds — and, when a ceiling cut the walk, that it did. */
+  private readonly conversationsListEl = mountConversationsList(requireEl("roots-list"));
+  /** Says how many threads (or thread-less conversations) the sidebar holds. */
   private readonly rootsStatusEl = mountRootsStatus(requireEl("roots-list"));
   private readonly search: SearchPanel;
 
@@ -493,12 +501,35 @@ export class CockpitApp {
       // default — under any cap, `created` returns the OLDEST page and hides every recent
       // month. That ordering lives in `graph/forest.ts` now, next to the paging it qualifies.)
       const { roots, complete } = await loadAllRoots(ipc);
+      if (roots.length === 0) {
+        const convFeed = await loadAllConversations(ipc);
+        if (convFeed.items.length > 0) {
+          this.rootsList.setItems([]);
+          this.rootsListEl.hidden = true;
+          this.conversationsListEl.hidden = false;
+          renderConversationsBrowse(this.conversationsListEl, convFeed.items, (conversationId) => {
+            this.metadataSubject = conversationId;
+            void this.reader.open(conversationId);
+          });
+          this.rootsStatusEl.textContent = conversationsStatus(
+            convFeed.items.length,
+            convFeed.complete,
+          );
+          return;
+        }
+      }
+      this.conversationsListEl.hidden = true;
+      this.conversationsListEl.replaceChildren();
+      this.rootsListEl.hidden = false;
       this.rootsList.setItems(roots);
       this.rootsStatusEl.textContent = rootsStatus(roots.length, complete);
     } catch {
       // With no corpus attached every graph read rejects. Show the list's own empty
       // state instead of rejecting out of the boot chain — `main.ts` fires `init()`
       // with `void`, so that rejection was unhandled and the whole UI stayed blank.
+      this.conversationsListEl.hidden = true;
+      this.conversationsListEl.replaceChildren();
+      this.rootsListEl.hidden = false;
       this.rootsList.setItems([]);
       // And say nothing above it: a stale "1,140 threads" over an empty list would be the
       // very lie this pair exists to prevent.

@@ -806,7 +806,7 @@ def _fts_opts():
 #
 # WHY THIS SECTION SITS AT THE END OF THE MODULE, below the code that calls it. Module
 # globals resolve at CALL time, so the position is harmless — and it is deliberate:
-# `corpus.py` line numbers are cited BY LINE from other modules (`sidecar.py:881,886`,
+# `corpus.py` line numbers are cited BY LINE from other modules (`sidecar.py:884,889`,
 # `discover.py:332`, `claude_code.py:78`, `cockpit/src/ipc/types.ts`) and pinned by
 # `tests/test_citation_anchors.py`, so inserting lines higher up silently rots citations
 # in files this change does not own. Append-only is the honest way to grow this file.
@@ -1357,7 +1357,7 @@ def load_conversation_body(conn, conversation_id):
 # ------------------------------------------ which MODEL answered, persisted (D-5)
 #
 # Appended for the reason the three blocks above are: this file's line numbers are cited BY
-# LINE from `sidecar.py:881,886`, `discover.py:332`, `claude_code.py:78`, `loaders.py:535`,
+# LINE from `sidecar.py:884,889`, `discover.py:332`, `claude_code.py:78`, `loaders.py:535`,
 # `mock.ts` and `types.ts`, and `tests/test_citation_anchors.py` turns a shifted anchor into
 # a red build. The single line this change adds ABOVE here sits inside `add_conversation`
 # (below every pinned anchor, the highest of which is 347), and `init_index` was edited in
@@ -1512,11 +1512,19 @@ def conversation_model(conn, conversation_id):
     Indexed POSITIONALLY: several callers hand in a bare connection with no row_factory, so
     `row["model_id"]` would raise on a plain tuple.
 
-    NO PRODUCTION CALLER IN THIS COMMIT, stated plainly. D-5 was split under the EVPI gate:
-    persisting the fact is urgent because an un-persisted one is gone, and the ANALYSIS on
-    top (cost ledger, model-reliance reporting) is DEFERRED. Wiring a `conversation.model`
-    RPC and a cockpit surface is a separate unit that owns `sidecar.py`; this one owns the
-    write contract so that unit has something true to read.
+    THE PRODUCTION CALLER LANDED. This used to read "NO PRODUCTION CALLER IN THIS COMMIT,
+    stated plainly", and the sentence is retired rather than deleted so a reader who finds it
+    quoted elsewhere can see it expired on its own terms. `sidecar._recorded_model` calls
+    this, and `conversation.get` carries the answer as a top-level `model` field on BOTH the
+    full response and the stub — the stub being the case that matters, since it carries no
+    `meta` and was therefore the one state where a recorded model was unreachable at the
+    wire. No `conversation.model` VERB was added: a second round trip for one string the
+    reader is already fetching is a wider contract than a field.
+
+    STILL DEFERRED, and this is now the whole of it: the ANALYSIS half D-5 split under the
+    EVPI gate — cost ledger, model-reliance reporting, any aggregate or facet over
+    `conversation_models` — plus the cockpit surface, which does not yet declare or render
+    the field. Persisting the fact was the urgent half because an un-persisted one is gone.
     """
     row = conn.execute(
         "SELECT model_id FROM conversation_models WHERE conversation_id=?", (conversation_id,)

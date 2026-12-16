@@ -239,7 +239,7 @@ function blockHtml(b: Block): string {
 
   if (b.type === "code") {
     const lang = str("language");
-    const cls = lang ? ` class="language-${escapeHtml(lang, true)}"` : "";
+    const cls = lang ? ` class="language-${ncrInvisibles(escapeHtml(lang, true))}"` : "";
     return `<pre><code${cls}>${badgeInvisibles(escapeHtml(b.text ?? "", false))}</code></pre>`;
   }
 
@@ -260,8 +260,8 @@ function blockHtml(b: Block): string {
     if (isLocalMediaPath(path)) {
       const rel = path.includes("/") ? path : "../media/" + path;
       return (
-        `<figure class="media"><img src="${escapeHtml(rel, true)}" ` +
-        `alt="${escapeHtml(path, true)}" loading="lazy"></figure>`
+        `<figure class="media"><img src="${ncrInvisibles(escapeHtml(rel, true))}" ` +
+        `alt="${ncrInvisibles(escapeHtml(path, true))}" loading="lazy"></figure>`
       );
     }
     return `<span class="chip">🖼 ${neutralizeHtml(path || "media")}</span>`;
@@ -286,10 +286,34 @@ function blockHtml(b: Block): string {
   return `<div class="md">${mdToHtml(b.text)}</div>`;
 }
 
-function turnHtml(t: Turn): string {
+const PROVIDER_IDENTITIES: Readonly<Record<string, readonly [string, string]>> = {
+  claude: ["Claude", "C"],
+  chatgpt: ["ChatGPT", "G"],
+  gemini: ["Gemini", "G"],
+  codex: ["Codex", "X"],
+  grok: ["Grok", "G"],
+  "claude-code": ["Claude Code", "C"],
+  claude_code: ["Claude Code", "C"],
+  cursor: ["Cursor", "U"],
+  opencode: ["OpenCode", "O"],
+  antigravity: ["Antigravity", "A"],
+};
+
+function assistantIdentity(provider: string): readonly [string, string] {
+  const raw = provider.trim();
+  if (!raw) return ["Assistant", "A"];
+  const known = PROVIDER_IDENTITIES[raw.toLowerCase()];
+  if (known !== undefined) return known;
+  const clean = sanitizeForCopy(raw).trim();
+  if (!clean) return ["Assistant", "A"];
+  const label = escapeHtml(clean.slice(0, 1).toUpperCase() + clean.slice(1), false);
+  const av = escapeHtml(clean[0].toUpperCase(), false);
+  return [label, av];
+}
+
+function turnHtml(t: Turn, provider: string): string {
   const role = t.role === "human" ? "human" : "assistant";
-  const who = role === "human" ? "You" : "Claude";
-  const av = role === "human" ? "Y" : "C";
+  const [who, av] = role === "human" ? ["You", "Y"] : assistantIdentity(provider);
   const branch = t.branch ? `<span class="branch">${t.branch.index}/${t.branch.total}</span>` : "";
   const blocks = t.blocks.map(blockHtml).join("");
   return (
@@ -305,7 +329,7 @@ export function renderConversationHtml(conv: Conversation, theme = "claude"): st
   const meta = neutralizeHtml(
     [conv.provider, conv.account, conv.created_at].filter((x) => x).join(" · "),
   );
-  const turns = conv.turns.map(turnHtml).join("");
+  const turns = conv.turns.map((t) => turnHtml(t, conv.provider)).join("");
   return (
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8">' +
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">` +

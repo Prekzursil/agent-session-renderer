@@ -197,6 +197,30 @@ export interface RootsParams {
 }
 
 /**
+ * `conversation.list` parameters (`Sidecar._conversation_list`).
+ *
+ * Reaches conversations in corpora with zero thread rows (e.g. downloaded ChatGPT / Claude /
+ * Gemini / Codex exports). Default `limit` is 100 and `offset` is 0; `provider` narrows the
+ * list while keeping recency-descending order (`updated_at` else `created_at`, ties broken by
+ * ascending `id`, undated rows last).
+ */
+export interface ConversationListParams {
+  limit?: number;
+  offset?: number;
+  provider?: string;
+}
+
+/** One row returned by `conversation.list` (`Sidecar._conversation_list`). */
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  provider: string;
+  created_at: string;
+  updated_at: string;
+  turn_count: number;
+}
+
+/**
  * `search.query` parameters, including the D-3 facets.
  *
  * `since` / `until` are INCLUSIVE PREFIX bounds, not timestamps: `2026` covers the year and
@@ -312,7 +336,7 @@ export interface CorpusDiffDto {
  *
  * ABSENT means `full` — the mode that changes nothing. Anything ELSE unrecognized is a
  * -32602, INCLUDING `""` and `null`: the engine deliberately does NOT use `_opt_str`'s
- * empty-collapses-to-unspecified convention here (`sidecar.py:1333`), because a client bug
+ * empty-collapses-to-unspecified convention here (`sidecar.py:1338`), because a client bug
  * that sent an empty string would otherwise be answered with archive-of-record bytes while
  * its user believed they had asked for the shareable projection.
  */
@@ -359,7 +383,7 @@ export interface CredentialScan {
 
 /**
  * `export.plan` result: a dry-run tally of what `export.run` would write (no write, no
- * filesystem access) — `sidecar.py:1361`.
+ * filesystem access) — `sidecar.py:1366`.
  *
  * This is the PRE-WRITE WARNING SURFACE. A dry run is the only moment the user can still
  * choose a different mode or opt into a scrub, so the warning has to live here and not
@@ -384,7 +408,7 @@ export interface ExportPlan {
  * `export.run` result: the verdict of an actual export. `ok` is the overall success (a
  * write happened AND both fidelity gates passed); `written_path` is present only when a
  * file was written; `graph_gate` / `transcript_gate` are the independent structural /
- * token-fidelity gate verdicts (`sidecar.py:2141`).
+ * token-fidelity gate verdicts (`sidecar.py:2146`).
  *
  * `credential_scan` is forwarded on FAILURE too. A blocked export is exactly the moment
  * the user is about to retry, and dropping the warning there would make them retry blind.
@@ -421,7 +445,7 @@ export interface OpenCorpusResult {
  * `corpus.create` result: an EMPTY index was initialised at `index_path`.
  *
  * A different shape from {@link OpenCorpusResult} on purpose — the engine returns
- * `{index_path, created}` here (`llm_anthology/sidecar.py:941`) and `{ok, index}` there —
+ * `{index_path, created}` here (`llm_anthology/sidecar.py:944`) and `{ok, index}` there —
  * so the two are not interchangeable. Creating does NOT attach; `openCorpus` still has to
  * follow (`cockpit/src-tauri/src/lib.rs:91-107`).
  */
@@ -432,7 +456,7 @@ export interface CreateCorpusResult {
 
 /**
  * One thing auto-discovery found on this machine, mirroring `discover.Finding.as_dict`
- * (`llm_anthology/discover.py:185-225`).
+ * (`llm_anthology/discover.py:185-218`).
  *
  * Two fields are easy to get wrong and both are load-bearing:
  *
@@ -443,7 +467,7 @@ export interface CreateCorpusResult {
  *   * `detail` is an OPEN dict whose keys vary by provider: a built index carries
  *     `{tables, conversations}` (`discover.py:861-863`), a Codex store
  *     `{rollouts_jsonl, rollouts_zst, state_db, ingestable, items_root}`
- *     (`discover.py:358-368`), a Claude Code store `{"*.jsonl", ingestable, items_root,
+ *     (`discover.py:358-362`), a Claude Code store `{"*.jsonl", ingestable, items_root,
  *     project_dirs}`, and an export file `{size_bytes, ambiguous_with?}`
  *     (`discover.py:805-807`). It must be rendered generically; assuming a fixed key set
  *     would silently drop whatever a newly-added provider reports.
@@ -457,7 +481,7 @@ export interface DiscoveryFinding {
   /** `built_index` | `session_store` | `export_file` (`discover.py:69-71`). */
   kind: string;
   /** ABSOLUTE local path. Not redacted on the wire — the sidecar only strips hidden
-   *  unicode (`_sanitize_tree` -> `_clean`, `sidecar.py:363-375`) — so it is usable as an
+   *  unicode (`_sanitize_tree` -> `_clean`, `sidecar.py:365-377`) — so it is usable as an
    *  engine argument, and it embeds the local layout, so it is display-sensitive. */
   path: string;
   count: number;
@@ -520,7 +544,7 @@ export interface AppInfo {
 
 /**
  * What one scan cost and whether it saw everything (`discover.ScanStats`,
- * `llm_anthology/discover.py:229-243`).
+ * `llm_anthology/discover.py:229-242`).
  *
  * `truncated_groups` holds `"<provider>/<kind>"` keys whose findings the ENGINE capped at
  * `DEFAULT_MAX_PER_GROUP` (`discover.py:109`, `:1000`) — a truncation that happened before
@@ -545,10 +569,33 @@ export interface DiscoveryResult {
 
 /**
  * `corpus.build` parameters. EVERY ONE is optional and none is defaulted by the engine —
- * each is read with `_opt_str` (`llm_anthology/sidecar.py:1017-1071`). Optional is not
- * lax: the engine refuses when NO source at all is named (`sidecar.py:1028-1035`), and omitting
+ * each is read with `_opt_str` (`llm_anthology/sidecar.py:1020-1067`). Optional is not
+ * lax: the engine refuses when NO source at all is named (`sidecar.py:1031-1036`), and omitting
  * `codex_home` means "no state graph" rather than "go find one", because defaulting it
  * would make the app read the user's live private store without being asked.
+ *
+ * NINE PARAMETERS, IN TWO FAMILIES, and this block used to enumerate only the first.
+ *
+ *   * THREE SESSION-STORE ROOTS — `sessions_root`, `grok_root`, `claude_root` — each a
+ *     directory the engine walks, plus `codex_home` for the Codex state graph.
+ *   * SIX DOWNLOADED-EXPORT PATHS — `chatgpt_export`, `chatgpt_projects`, `claude_export`,
+ *     `codex_export`, `gemini_export`, `gemini_harvest` — read from `_EXPORT_KEYS`
+ *     (`sidecar.py:282`) and turned into ingest specs at `sidecar.py:1025-1028`.
+ *
+ * The six were MISSING here while the engine had accepted them for a release, and the
+ * absence was not inert: `discoveryPanel` told users "this app cannot import a downloaded
+ * export yet", the mock's refusal text named only the three roots, and a green test pinned
+ * both. The engine's own note at `sidecar.py:266-268` says the seam was added precisely so
+ * the app could import an export; it was never propagated across this boundary. So the
+ * lesson worth keeping is narrow and mechanical: an RPC parity gate that compares method
+ * NAMES cannot see a missing PARAMETER, which is the level a whole capability hid at.
+ *
+ * MEASURED, not read off the source (in-process `dispatch`, synchronous build runner):
+ * `corpus.build{chatgpt_export}` alone is ACCEPTED and reaches `state: "done"`; each SECOND
+ * path alone — `{chatgpt_projects}` or `{gemini_harvest}` with nothing else — is refused
+ * -32602 with the at-least-one-source text, because `specs` is keyed on the PRIMARY
+ * `<provider>_export` (`sidecar.py:1026-1028`) and a second path with no primary names no
+ * source at all. A caller sending only a projects file has therefore named nothing.
  */
 export interface BuildParams {
   /**
@@ -582,28 +629,79 @@ export interface BuildParams {
    * real sessions; that fallback is gone and omission is now the safe choice.
    */
   codex_home?: string;
+  /**
+   * A downloaded ChatGPT account export — the `conversations.json` file itself, or the
+   * directory holding a sharded one. A FILE is honoured as given: the export guard is
+   * `os.path.exists`, deliberately NOT the roots' `isdir` (`sidecar.py:1056-1070`), because
+   * the single-file case is the one a user actually has.
+   *
+   * Opt-in like every other source, and enough ON ITS OWN — an export-only build names no
+   * root at all and is accepted.
+   */
+  chatgpt_export?: string;
+  /**
+   * The optional companion `projects.json` that groups a ChatGPT export.
+   *
+   * A SECOND path, never a source. `specs` is built from the PRIMARY key
+   * (`sidecar.py:1026-1028`), so this alone is refused -32602 — measured. Discovery does not
+   * report it either, so nothing in the cockpit sends it today.
+   */
+  chatgpt_projects?: string;
+  /** A downloaded Claude account export (`conversations.json`). Opt-in; sufficient alone. */
+  claude_export?: string;
+  /** A downloaded Codex task export. Opt-in; sufficient alone. */
+  codex_export?: string;
+  /** A Google Takeout "Gemini Apps" transcript. Opt-in; sufficient alone. */
+  gemini_export?: string;
+  /**
+   * The optional Gemini harvest file — a grouping HINT, not a corpus.
+   *
+   * The ONE path the engine does not existence-check (`_EXPORT_EXISTENCE_EXEMPT`,
+   * `sidecar.py:296`): a named-but-absent harvest is reported as an error and the ingest
+   * still falls back to provisional grouping, so hard-failing it would make a documented
+   * path unreachable. It IS still UNC-guarded. Like `chatgpt_projects`, it is a second path
+   * and is refused alone.
+   */
+  gemini_harvest?: string;
 }
 
-/** `corpus.build` result: the job was ACCEPTED, not finished (`sidecar.py:985-987`). */
+/** `corpus.build` result: the job was ACCEPTED, not finished (`sidecar.py:988-990`). */
 export interface BuildHandle {
   job_id: string;
   state: string;
   /**
-   * All three roots, each echoed AS ITSELF, and each `""` when that source was not named
-   * — so a Grok-only build carries `sessions_root: ""` alongside a populated `grok_root`.
-   * MEASURED against the engine rather than assumed, because the mock previously
-   * collapsed them and reported a Grok path in `sessions_root`, which means "the Codex
-   * tree". Unlike {@link BuildStatus}, the start reply emits all three unconditionally;
-   * that asymmetry is the engine's.
+   * ALL NINE SOURCE KEYS — the three roots and the six export paths — each echoed AS ITSELF
+   * and each `""` when that source was not named, so a Grok-only build carries
+   * `sessions_root: ""` alongside a populated `grok_root`, and an export-only build carries
+   * both of those empty alongside a populated `chatgpt_export`.
+   *
+   * UNCONDITIONAL, and that is the load-bearing half. `reply.update(...)` at
+   * `sidecar.py:1132` writes every key of the export dict whether or not it was named, on
+   * top of the three roots — MEASURED: an export-only handle came back with all twelve keys
+   * (nine sources + `job_id`, `state`, `started_ms`), the eight unnamed sources empty.
+   * {@link BuildStatus} does the opposite and omits what was not named. That asymmetry is
+   * the ENGINE's, not a modelling choice here, and it is documented rather than smoothed
+   * over because a client that "helpfully" normalised the two would hide which surface it
+   * was actually reading.
+   *
+   * This said "all three roots" while the engine echoed nine keys. An echo exists exactly so
+   * an accepted-then-ignored parameter cannot be invisible (`sidecar.py:1129-1131` says so),
+   * and a type that omits six of them defeats that on the client side.
    */
   sessions_root: string;
   grok_root: string;
   claude_root: string;
+  chatgpt_export: string;
+  chatgpt_projects: string;
+  claude_export: string;
+  codex_export: string;
+  gemini_export: string;
+  gemini_harvest: string;
   started_ms: number;
 }
 
 /**
- * `corpus.build_status` result (`llm_anthology/sidecar.py:1205-1208`).
+ * `corpus.build_status` result (`llm_anthology/sidecar.py:1210-1213`).
  *
  * Poll-safe at any time, INCLUDING before any build has ever started — that answers
  * `{state: "idle", indexed_conversations, errors: []}` rather than erroring, which is why
@@ -638,17 +736,17 @@ export interface BuildStatus {
 // ---------------------------------------------------------------------------
 //
 // `research.synthesize` and `research.extract_entities` are registered by the engine
-// (`llm_anthology/sidecar.py:744-745`) and deliberately have NO binding here, no Tauri
+// (`llm_anthology/sidecar.py:747-748`) and deliberately have NO binding here, no Tauri
 // command (`cockpit/src-tauri/src/lib.rs:322-333`) and no mock. They are deferred out of v1.
 //
 // THE REASON IS STRUCTURAL, NOT SCHEDULING. The research plane has no backend at all:
 // `main()` constructs `Sidecar(conn)` with no backend arguments, so `research_backend` and
-// `local_backend` both fall back to `research.MockBackend()` (`sidecar.py:710-713`), whose
+// `local_backend` both fall back to `research.MockBackend()` (`sidecar.py:712-715`), whose
 // `synthesize` returns its `response` — default `""` (`llm_anthology/research.py:89-98`). The
 // only two `synthesize` implementations in the package are that mock and the Protocol stub
 // (`research.py:76`). So BOTH methods return an empty result in the shipped app BY
 // CONSTRUCTION — including extraction, which routes through the same
-// `self.research_backend` (`sidecar.py:1601`).
+// `self.research_backend` (`sidecar.py:1606`).
 //
 // Typing them would hand a panel a contract for a feature that cannot produce output, and
 // wiring a real LLM backend touches a standing privacy rule about this corpus. Do NOT add
@@ -659,14 +757,14 @@ export interface BuildStatus {
 // ---------------------------------------------------------------------------
 
 /**
- * One owner-authored annotation (`llm_anthology/sidecar.py:1633-1639`).
+ * One owner-authored annotation (`llm_anthology/sidecar.py:1598-1604`).
  *
  * LOCAL-ONLY BY DESIGN. Alias/tags/notes are deliberately absent from
  * `redact.MetadataView`, so they can never ride the cloud research plane
- * (`sidecar.py:1621-1627`) — they cross only the stdio wire to this UI.
+ * (`sidecar.py:1626-1632`) — they cross only the stdio wire to this UI.
  *
  * Every field is always present. An un-annotated conversation reads back as an EMPTY
- * annotation with `is_empty: true` rather than an error (`sidecar.py:1642-1643`), so a
+ * annotation with `is_empty: true` rather than an error (`sidecar.py:1647-1648`), so a
  * panel can render it unconditionally without a null check.
  */
 export interface Annotation {
@@ -680,17 +778,17 @@ export interface Annotation {
 }
 
 /**
- * `metadata.set` parameters (`llm_anthology/sidecar.py:1648-1667`).
+ * `metadata.set` parameters (`llm_anthology/sidecar.py:1653-1673`).
  *
- * PARTIAL UPDATE, and the tri-state is the whole point (`sidecar.py:1649-1651`):
+ * PARTIAL UPDATE, and the tri-state is the whole point (`sidecar.py:1654-1656`):
  *
  *   * field OMITTED (`undefined`) -> left UNCHANGED;
  *   * field present but EMPTY (`""` / `[]`) -> CLEARED.
  *
  * The cockpit edits one field at a time, so a per-field call that sent `{alias}` alone
- * must not blank tags and notes — pinned by `tests/test_sidecar_metadata.py:108-118`. Never
+ * must not blank tags and notes — pinned by `tests/test_sidecar_metadata.py:108-116`. Never
  * send `null`: the engine type-checks with `isinstance(str)` / `isinstance(list)` and a
- * null fails as -32602 (`sidecar.py:1655-1660`).
+ * null fails as -32602 (`sidecar.py:1660-1665`).
  */
 export interface MetadataSetParams {
   conversation_id: string;
@@ -700,11 +798,11 @@ export interface MetadataSetParams {
 }
 
 /**
- * `metadata.search` parameters (`llm_anthology/sidecar.py:1678-1687`).
+ * `metadata.search` parameters (`llm_anthology/sidecar.py:1683-1692`).
  *
  * The two filters are ANDed, not ORed, and with NEITHER supplied the result is EMPTY — a
  * blank query deliberately does not dump the whole catalogue into the UI
- * (`sidecar.py:1680-1681`, `llm_anthology/metadata.py:533-534`).
+ * (`sidecar.py:1685-1686`, `llm_anthology/metadata.py:533-534`).
  */
 export interface MetadataSearchParams {
   /** Free text over the annotation, never over message bodies. */
@@ -714,7 +812,7 @@ export interface MetadataSearchParams {
 
 /**
  * One `metadata.search` row: the matching annotation JOINED to its display columns
- * (`llm_anthology/sidecar.py:1690-1703`).
+ * (`llm_anthology/sidecar.py:1581-1595`).
  *
  * Nothing here is nullable. The join reads `conversations`, whose every column is
  * `NOT NULL DEFAULT ''` / `DEFAULT 0` (`llm_anthology/corpus.py:204-216`), so an absent
@@ -738,11 +836,11 @@ export interface MetadataSearchRow {
 }
 
 /**
- * One entry of the tag facet (`llm_anthology/sidecar.py:1710-1712`).
+ * One entry of the tag facet (`llm_anthology/sidecar.py:1715-1716`).
  *
  * Counts collapse CASE-INSENSITIVELY — 'Beta' and 'beta' are one entry with count 2 — and
  * `tag` is the lexicographically-first display form among the variants, ordered by the
- * casefolded tag (`llm_anthology/metadata.py:564-578`). So the facet never lists the same
+ * casefolded tag (`llm_anthology/metadata.py:564-579`). So the facet never lists the same
  * tag twice, and the label shown is not necessarily the form the owner last typed.
  */
 export interface TagCount {
@@ -755,10 +853,10 @@ export interface TagCount {
 // ---------------------------------------------------------------------------
 
 /**
- * `dedup.scan` result (`llm_anthology/sidecar.py:1756-1763`).
+ * `dedup.scan` result (`llm_anthology/sidecar.py:1735-1742`).
  *
  * A scan is a READ: `dedup` contains no write/delete/move call, so nothing here can remove
- * one of the owner's files (`sidecar.py:1714-1719`). It does persist the derived view into
+ * one of the owner's files (`sidecar.py:1719-1724`). It does persist the derived view into
  * the attached index.
  *
  * `errors` is one string per store location that could not be read; a MISSING `codex_home`
@@ -780,7 +878,7 @@ export interface DedupScanResult {
 }
 
 /**
- * One logical session and its physical copies (`llm_anthology/sidecar.py:1730-1740`).
+ * One logical session and its physical copies (`llm_anthology/sidecar.py:1638-1648`).
  *
  * `store_kind` is a PLAIN STRING here — `dedup.PhysicalCopy.store_kind` is a `str`
  * (`llm_anthology/dedup.py:122`), one of `live` | `backup` | `mirror` | `other` | `unknown`
@@ -790,7 +888,7 @@ export interface DedupScanResult {
  *
  * `canonical_path` and `duplicate_paths` are LOCAL filesystem paths that embed the owner's
  * username. They travel only over this stdio wire and are absent from
- * `redact.MetadataView` (`sidecar.py:1717-1719`) — display-sensitive.
+ * `redact.MetadataView` (`sidecar.py:1722-1724`) — display-sensitive.
  */
 export interface DedupSession {
   session_id: string;
@@ -802,13 +900,13 @@ export interface DedupSession {
   /** Epoch ms, or null — `PhysicalCopy.last_write_ms` is `Optional[int]` (`dedup.py:123`). */
   last_write_ms: number | null;
   copy_count: number;
-  /** The non-canonical copies, still fully retained as evidence (`dedup.py:144-147`). */
+  /** The non-canonical copies, still fully retained as evidence (`dedup.py:139-142`). */
   duplicate_paths: string[];
   /** False when no session id could be recovered from the file OR its name. */
   is_identified: boolean;
   /**
    * True when the canonical copy is SMALLER than one it demoted, i.e. the copy shown is a
-   * truncated prefix of a sibling (`dedup.py:155-171`).
+   * truncated prefix of a sibling (`dedup.py:149-164`).
    *
    * Store rank outranks size on purpose — a live store must never be demoted behind a
    * stale mirror — but that means a crash-truncated live rollout can win over a complete
@@ -823,34 +921,34 @@ export interface DedupSession {
 // maintenance (`maintenance.*`) — the ONLY destructive surface
 // ---------------------------------------------------------------------------
 
-/** `maintenance.plan` action (`llm_anthology/maintenance.py:144-151`). Closed: any other
- *  value is -32602 (`llm_anthology/sidecar.py:1866-1874`). */
+/** `maintenance.plan` action (`llm_anthology/maintenance.py:144-150`). Closed: any other
+ *  value is -32602 (`llm_anthology/sidecar.py:1871-1876`). */
 export type MaintenanceActionName = "delete" | "archive" | "move" | "reconcile";
 
 /**
- * A target's store classification (`llm_anthology/maintenance.py:163-171`), serialized from
- * a real `enum` via `.value` (`llm_anthology/sidecar.py:1790`).
+ * A target's store classification (`llm_anthology/maintenance.py:163-170`), serialized from
+ * a real `enum` via `.value` (`llm_anthology/sidecar.py:1795`).
  *
- * Every target the RPC edge builds is forced to `UNKNOWN` (`sidecar.py:1890`) — the client
+ * Every target the RPC edge builds is forced to `UNKNOWN` (`sidecar.py:1895`) — the client
  * cannot assert a store kind — so a plan's `allowed` entries read `"unknown"` unless the
  * engine itself classified them. Do not render this as "we could not tell".
  */
 export type MaintenanceStoreKind = "unknown" | "live" | "backup" | "mirror" | "other";
 
-/** One session file inside a plan (`llm_anthology/sidecar.py:1788-1794`,
+/** One session file inside a plan (`llm_anthology/sidecar.py:1793-1795`,
  *  `llm_anthology/maintenance.py:190-198`). */
 export interface MaintenanceCopy {
   session_id: string;
   file_path: string;
   store_kind: MaintenanceStoreKind;
-  /** Epoch ms, or null (`maintenance.py:215`). */
+  /** Epoch ms, or null (`maintenance.py:205`). */
   last_write_ms: number | null;
   size_bytes: number;
-  /** Being written right now — raises a REVIEW warning (`maintenance.py:588-594`). */
+  /** Being written right now — raises a REVIEW warning (`maintenance.py:588-591`). */
   is_hot: boolean;
 }
 
-/** A target the safety model REFUSED, with the reason (`llm_anthology/sidecar.py:1804-1807`). */
+/** A target the safety model REFUSED, with the reason (`llm_anthology/sidecar.py:1809-1810`). */
 export interface MaintenanceBlocked {
   target: MaintenanceCopy;
   reason: string;
@@ -858,44 +956,44 @@ export interface MaintenanceBlocked {
 }
 
 /**
- * One preview warning (`llm_anthology/sidecar.py:1808-1815`).
+ * One preview warning (`llm_anthology/sidecar.py:1813-1814`).
  *
  * A CLEAN PLAN IS NOT A QUIET PLAN. The engine emits a DANGEROUS warning for EVERY allowed
- * target plus a closing INFO summary (`llm_anthology/maintenance.py:582-587`, `:613-619`), so a 2-file
+ * target plus a closing INFO summary (`llm_anthology/maintenance.py:563-565`, `:570-573`), so a 2-file
  * plan carries 3 warnings with nothing wrong. A UI that treats a non-empty `warnings` as
  * "something is broken" flags every healthy plan; filter on `severity` instead.
  */
 export interface MaintenanceWarning {
-  /** 0 INFO | 1 REVIEW | 2 DANGEROUS (`maintenance.py:154-160`). */
+  /** 0 INFO | 1 REVIEW | 2 DANGEROUS (`maintenance.py:154-159`). */
   severity: number;
   severity_name: "INFO" | "REVIEW" | "DANGEROUS";
   message: string;
 }
 
-/** One planned source -> destination move (`llm_anthology/sidecar.py:1816-1819`). */
+/** One planned source -> destination move (`llm_anthology/sidecar.py:1821-1822`). */
 export interface PlannedMove {
   session_id: string;
   source: string;
   destination: string;
 }
 
-/** One target offered to `maintenance.plan` (`llm_anthology/sidecar.py:1879-1893`). */
+/** One target offered to `maintenance.plan` (`llm_anthology/sidecar.py:1884-1896`). */
 export interface MaintenanceTarget {
-  /** REQUIRED and non-empty, else -32602 (`sidecar.py:1883-1885`). */
+  /** REQUIRED and non-empty, else -32602 (`sidecar.py:1888-1890`). */
   file_path: string;
-  /** Defaults to `""` when omitted (`sidecar.py:1888`). */
+  /** Defaults to `""` when omitted (`sidecar.py:1893`). */
   session_id?: string;
-  /** Defaults to 0 when omitted (`sidecar.py:1891`). */
+  /** Defaults to 0 when omitted (`sidecar.py:1896`). */
   size_bytes?: number;
 }
 
 /**
- * `maintenance.plan` parameters (`llm_anthology/sidecar.py:1851-1901`).
+ * `maintenance.plan` parameters (`llm_anthology/sidecar.py:1856-1897`).
  *
  * `store_root` and `checkpoint_root` are REQUIRED non-empty strings; every root is rejected
- * at the RPC edge if UNC or relative (`sidecar.py:1861-1864`), because merely resolving
+ * at the RPC edge if UNC or relative (`sidecar.py:1866-1870`), because merely resolving
  * `\\host\share` on Windows initiates an outbound SMB/NTLM authentication. `targets` must
- * be a NON-EMPTY array (`sidecar.py:1877-1878`).
+ * be a NON-EMPTY array (`sidecar.py:1882-1883`).
  */
 export interface MaintenancePlanParams {
   store_root: string;
@@ -908,14 +1006,14 @@ export interface MaintenancePlanParams {
 
 /**
  * `maintenance.plan` result: a PURE preview under a single-use handle
- * (`llm_anthology/sidecar.py:1796-1823`). No filesystem mutation happens
+ * (`llm_anthology/sidecar.py:1801-1818`). No filesystem mutation happens
  * (`tests/test_sidecar_maintenance.py:162-175`).
  *
  * THE CLIENT NEVER SENDS THIS BACK. `maintenance` validates paths against the roots carried
  * INSIDE the preview, so a forged preview rebuilt from client JSON could name its own
  * store/checkpoint/destination root and be honoured. The server therefore keeps its OWN
  * preview object and `maintenance.execute` takes only the opaque `plan_id`
- * (`sidecar.py:1771-1783`). Treat every field here as DISPLAY-ONLY.
+ * (`sidecar.py:1776-1788`). Treat every field here as DISPLAY-ONLY.
  */
 export interface MaintenancePreview {
   /** The single-use handle to pass to `maintenance.execute`. Ids are `plan-1`, `plan-2`, … */
@@ -933,13 +1031,13 @@ export interface MaintenancePreview {
   blocked: MaintenanceBlocked[];
   warnings: MaintenanceWarning[];
   plan: PlannedMove[];
-  /** Always true (`maintenance.py:627`). */
+  /** Always true (`maintenance.py:628`). */
   requires_checkpoint: boolean;
   /** Always true (`maintenance.py:628`). */
   requires_typed_confirmation: boolean;
   /**
    * The exact phrase the operator must type, e.g. `"DELETE 2 FILES"` / `"ARCHIVE 1 FILE"`
-   * (`maintenance.py:479-485`). Derived from the ALLOWED count, never from what the caller
+   * (`maintenance.py:479-486`). Derived from the ALLOWED count, never from what the caller
    * offered — so a plan that changed since the operator last looked changes the phrase too.
    * Echo it verbatim; do not reconstruct it client-side.
    */
@@ -947,13 +1045,13 @@ export interface MaintenancePreview {
 }
 
 /**
- * `maintenance.execute` parameters (`llm_anthology/sidecar.py:1909-1928`).
+ * `maintenance.execute` parameters (`llm_anthology/sidecar.py:1914-1931`).
  *
  * `apply` DEFAULTS TO FALSE, so the destructive act is always an explicit second step
- * (`tests/test_sidecar_maintenance.py:227-238`). The handle is consumed once the engine
+ * (`tests/test_sidecar_maintenance.py:227-237`). The handle is consumed once the engine
  * ACCEPTS the run, so a completed plan cannot be replayed — but a REFUSED confirmation
- * leaves it usable, so a typo is correctable without re-planning (`sidecar.py:1929-1931`,
- * `tests/test_sidecar_maintenance.py:205-224`).
+ * leaves it usable, so a typo is correctable without re-planning (`sidecar.py:1934-1936`,
+ * `tests/test_sidecar_maintenance.py:205-217`).
  */
 export interface MaintenanceExecuteParams {
   plan_id: string;
@@ -963,10 +1061,10 @@ export interface MaintenanceExecuteParams {
 }
 
 /**
- * `maintenance.restore` parameters (`llm_anthology/sidecar.py:1936-1947`).
+ * `maintenance.restore` parameters (`llm_anthology/sidecar.py:1941-1952`).
  *
  * `apply` defaults to false here too, so a caller can see what a restore would do first.
- * `manifest_path` is rejected at the edge if UNC or relative (`sidecar.py:1941`).
+ * `manifest_path` is rejected at the edge if UNC or relative (`sidecar.py:1946`).
  */
 export interface MaintenanceRestoreParams {
   /** A `manifest_path` the engine itself issued from a prior `maintenance.execute`. */
@@ -975,13 +1073,13 @@ export interface MaintenanceRestoreParams {
   /**
    * Restore the accounted moves anyway and REPORT the rest in
    * {@link MaintenanceResult.unaccounted}. Without it an unaccounted move refuses the whole
-   * batch rather than guessing (`maintenance.py:850-855`).
+   * batch rather than guessing (`maintenance.py:788-793`).
    */
   skip_unaccounted?: boolean;
 }
 
 /**
- * `maintenance.execute` / `maintenance.restore` result (`llm_anthology/sidecar.py:1827-1835`).
+ * `maintenance.execute` / `maintenance.restore` result (`llm_anthology/sidecar.py:1761-1767`).
  *
  * `manifest_path` is `""` — NOT null and NOT absent — on a dry run
  * (`llm_anthology/maintenance.py:714`, `tests/test_sidecar_maintenance.py:235-236`), so
@@ -993,21 +1091,21 @@ export interface MaintenanceResult {
   /** The checkpoint manifest; `""` when nothing was written. Feed it to `maintenance.restore`. */
   manifest_path: string;
   moves: PlannedMove[];
-  /** Recorded originals a restore could not account for (`maintenance.py:299`). */
+  /** Recorded originals a restore could not account for (`maintenance.py:291`). */
   unaccounted: string[];
 }
 
 /**
- * One row of the destructive-run audit ledger (`llm_anthology/maintenance.py:918-937`,
- * schema at `:885-898`). Newest first; `manifest_path` breaks ties (`maintenance.py:949-952`).
+ * One row of the destructive-run audit ledger (`llm_anthology/maintenance.py:918-927`,
+ * schema at `:885-898`). Newest first; `manifest_path` breaks ties (`maintenance.py:949-950`).
  *
  * Only an APPLIED run lands here — a dry run does not
- * (`tests/test_sidecar_maintenance.py:345-353`).
+ * (`tests/test_sidecar_maintenance.py:345-352`).
  */
 export interface MaintenanceRun {
   manifest_path: string;
   action: string;
-  /** `pending` | `executed` | `restored` (`maintenance.py:766`, `:770`, `:867`). */
+  /** `pending` | `executed` | `restored` (`maintenance.py:764`, `:770`, `:800`). */
   status: string;
   recorded_at_ms: number;
   moved_count: number;
@@ -1020,7 +1118,7 @@ export interface MaintenanceRun {
 // ---------------------------------------------------------------------------
 //
 // THE CODE ARRIVES AS TEXT, NOT AS A FIELD. The sidecar answers a failure with a JSON-RPC
-// envelope `{code, message}` (`llm_anthology/sidecar.py:356-360`), but the Rust bridge
+// envelope `{code, message}` (`llm_anthology/sidecar.py:358-362`), but the Rust bridge
 // flattens the whole envelope into a STRING —
 // `Err(format!("rpc error (id {id}): {err}"))` (`cockpit/src-tauri/src/sidecar.rs:161`) —
 // and Tauri's `invoke` rejects with that string. So there is no typed error object to
@@ -1028,9 +1126,9 @@ export interface MaintenanceRun {
 // that parser, and it is the ONLY sanctioned way to read a code — do not hand-roll a
 // second regex.
 
-/** A well-formed request whose params were wrong (`llm_anthology/sidecar.py:807`). */
+/** A well-formed request whose params were wrong (`llm_anthology/sidecar.py:810`). */
 export const RPC_INVALID_PARAMS = -32602;
-/** An unhandled engine fault (`llm_anthology/sidecar.py:800`), carrying `{detail}`. */
+/** An unhandled engine fault (`llm_anthology/sidecar.py:803`), carrying `{detail}`. */
 export const RPC_INTERNAL_ERROR = -32603;
 /** No corpus attached — call `openCorpus` first (`llm_anthology/sidecar.py:300`). */
 export const RPC_CORPUS_NOT_INDEXED = -32000;
@@ -1155,6 +1253,7 @@ export interface IpcClient {
   searchQuery(params: SearchParams): Promise<SearchResult>;
   threadGet(threadId: string): Promise<ThreadMeta>;
   conversationGet(id: string): Promise<Conversation>;
+  conversationList(params?: ConversationListParams): Promise<ConversationSummary[]>;
 
   // -- Phase-3 time-travel + export surface --------------------------------------
   // OPTIONAL on the base contract so the not-yet-wired real (Tauri) adapter still
@@ -1183,7 +1282,7 @@ export interface IpcClient {
    *
    * `mode` omitted means `full`; `scrub` omitted means false (WARN only, bytes untouched).
    * `scrub: true` opts into replacing each reported credential shape — an opt-in because an
-   * archive of record must not be altered behind the owner's back (`sidecar.py:1350`).
+   * archive of record must not be altered behind the owner's back (`sidecar.py:1355`).
    */
   exportRun?(destPath: string, mode?: ExportMode, scrub?: boolean): Promise<ExportResult>;
 
@@ -1221,7 +1320,7 @@ export interface IpcClient {
    *
    * `codexHome` is REQUIRED and must never be defaulted or guessed by the UI. That is a
    * safety choice, not ceremony: an automated probe really did read the owner's live Codex
-   * sessions through a similar fallback (`llm_anthology/sidecar.py:1743-1748`). A scan of
+   * sessions through a similar fallback (`llm_anthology/sidecar.py:1748-1753`). A scan of
    * private data has to be something the operator named.
    */
   dedupScan(codexHome: string): Promise<DedupScanResult>;

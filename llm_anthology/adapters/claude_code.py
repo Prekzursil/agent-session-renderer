@@ -167,7 +167,7 @@ from datetime import datetime
 from llm_anthology import corpus, ir
 
 #: The ADAPTER label — which tool produced the transcript. It goes on
-#: `Conversation.provider` and on the spawn-graph node; `sidecar.py:1978` surfaces it to
+#: `Conversation.provider` and on the spawn-graph node; `sidecar.py:1983` surfaces it to
 #: the UI as `provider`. It matches `discover.py:373`'s StoreSpec label so the panel and
 #: the ingest name one store the same way, and it is deliberately NOT "claude" —
 #: `adapters/claude.py` owns that for the claude.ai account export, which is a different
@@ -238,7 +238,7 @@ _AGENT_PREFIX = "agent-"
 _UNTYPED = "(untyped)"
 
 #: Content-block types whose payload is base64 bytes. They become a naming chip: the
-#: renderer has no base64 path (`render_html.py:241-253` needs a LOCAL relative path)
+#: renderer has no base64 path (`render_html.py:245-257` needs a LOCAL relative path)
 #: and an `unknown` block would dump the whole payload into the export — one pasted
 #: screenshot is megabytes. The bytes stay in the source transcript, which is the
 #: faithful copy; what is kept here is the media type / title.
@@ -478,7 +478,7 @@ def _map_block(item):
         )
     if btype == "tool_result":
         # No `name`: the Anthropic tool_result block carries only `tool_use_id`, and
-        # `render_html.py:192` already falls back to "tool". Inventing a name here
+        # `render_html.py:180` already falls back to "tool". Inventing a name here
         # would put a guess in the export.
         return ir.Block(
             "tool_result",
