@@ -214,10 +214,12 @@ def test_the_gate_covers_every_file_the_runbook_tells_you_to_bump():
 
 @requires_source_tree
 def test_toml_version_ignores_a_version_in_a_different_table():
-    """The live trap: Cargo.toml pins windows-sys 0.61 after [package] version."""
+    """The live trap: Cargo.toml pins windows-sys after [package] version."""
     cargo = (REPO / "cockpit/src-tauri/Cargo.toml").read_text(encoding="utf-8")
-    assert 'version = "0.61"' in cargo, "the decoy this test guards against is gone"
-    assert toml_version(cargo, "package") != "0.61"
+    decoy = toml_version(cargo, "target.'cfg(windows)'.dependencies.windows-sys")
+    pkg_ver = toml_version(cargo, "package")
+    assert decoy != "", "decoy windows-sys version missing"
+    assert pkg_ver != decoy
 
 
 def test_toml_version_raises_when_the_table_has_no_version():
