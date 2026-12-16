@@ -560,7 +560,7 @@ fn validate_index_path_with(
 //     is `%LOCALAPPDATA%`, NEVER `%APPDATA%`: the latter is `...\AppData\Roaming`, which a
 //     domain-joined machine copies to a server at logon, so a 55-75 MB corpus index placed
 //     there is dragged over the network on every login. `reject_roaming` enforces that.
-//   - the default export destination -> `Documents\LLM Anthology`, because an export is a
+//   - the default export destination -> `Documents\Agent Session Renderer`, because an export is a
 //     document the human goes looking for.
 //
 // The index path remains USER-OVERRIDABLE. Nothing here constrains `open_corpus`, which
@@ -569,16 +569,16 @@ fn validate_index_path_with(
 // that this resolution never became a jail.
 
 /// The product's folder name as a human reads it. Used for every USER-VISIBLE folder.
-const APP_DISPLAY_NAME: &str = "LLM Anthology";
+const APP_DISPLAY_NAME: &str = "Agent Session Renderer";
 
 /// The same product, spelled for a POSIX dotfile root. `~/.local/share/llm-anthology`
-/// matches what every other application there looks like; `~/.local/share/LLM Anthology`
+/// matches what every other application there looks like; `~/.local/share/Agent Session Renderer`
 /// does not, and a space in a path that shell scripts and XDG tooling handle is a
 /// gratuitous hazard. Windows has the opposite convention — `%LOCALAPPDATA%` is full of
 /// display-cased, space-bearing folder names — so the machine folder's leaf name is
 /// platform-dependent while the Documents folder's is not.
 #[cfg(not(windows))]
-const APP_SLUG: &str = "llm-anthology";
+const APP_SLUG: &str = "agent-session-renderer";
 
 /// The corpus index filename inside the app's data folder. Keeps the name the owner's
 /// existing corpus already uses, so only the DIRECTORY changes.
@@ -704,7 +704,7 @@ fn reject_roaming(what: &str, base: &Path) -> Result<(), String> {
 }
 
 /// Windows keeps no separate cache base, so `base.cache` is normally the very same
-/// directory as `base.local_data` and this lands at `%LOCALAPPDATA%\LLM Anthology\cache`:
+/// directory as `base.local_data` and this lands at `%LOCALAPPDATA%\Agent Session Renderer\cache`:
 /// one folder to grant, one folder to delete.
 ///
 /// Derived from `base.cache` rather than from the already-built `data_dir`, even though
@@ -2014,7 +2014,7 @@ mod tests {
 
         // Exports go to a folder the human browses, so they use the DISPLAY name on both
         // platforms — unlike the machine folder, whose leaf follows platform convention
-        // (`LLM Anthology` in %LOCALAPPDATA%, `llm-anthology` under ~/.local/share).
+        // (`Agent Session Renderer` in %LOCALAPPDATA%, `llm-anthology` under ~/.local/share).
         assert_eq!(loc.exports_dir, base.documents.join(APP_DISPLAY_NAME));
         assert_ne!(
             loc.exports_dir, base.documents,
@@ -2026,18 +2026,18 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(
                 loc.data_dir,
-                PathBuf::from(r"C:\Users\tester\AppData\Local\LLM Anthology")
+                PathBuf::from(r"C:\Users\tester\AppData\Local\Agent Session Renderer")
             );
             assert_eq!(loc.cache_dir, loc.data_dir.join("cache"));
         } else {
             assert_eq!(
                 loc.data_dir,
-                PathBuf::from("/home/tester/.local/share/llm-anthology")
+                PathBuf::from("/home/tester/.local/share/agent-session-renderer")
             );
             // XDG keeps the cache under its OWN root so a backup tool can skip it.
             assert_eq!(
                 loc.cache_dir,
-                PathBuf::from("/home/tester/.cache/llm-anthology")
+                PathBuf::from("/home/tester/.cache/agent-session-renderer")
             );
             assert!(
                 !loc.cache_dir.starts_with(&loc.data_dir),
@@ -2288,7 +2288,7 @@ mod tests {
                 s.to_string()
             })
         };
-        let roots = vec![p("/app/data"), p("/docs/LLM Anthology")];
+        let roots = vec![p("/app/data"), p("/docs/Agent Session Renderer")];
 
         // export.run: the artifact's PARENT gets a create-scope grant...
         let dest = p("/elsewhere/out.json");
@@ -2304,7 +2304,7 @@ mod tests {
         assert_eq!(
             path_grants_for(
                 "export.run",
-                &json!({ "dest_path": p("/docs/LLM Anthology/out.json").to_str().unwrap() }),
+                &json!({ "dest_path": p("/docs/Agent Session Renderer/out.json").to_str().unwrap() }),
                 &roots
             ),
             vec![]

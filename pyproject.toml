@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "llm-anthology"
+name = "agent-session-renderer"
 version = "0.1.1"
-description = "A local, private anthology of every AI coding session — browse, search, spawn-tree, faithfully export and safely manage ChatGPT / Claude / Gemini / Codex history. No network, no egress."
+description = "Agent Session Renderer (asr) — local, zero-egress renderer, forensics & desktop cockpit for AI coding sessions (Claude Code, Codex, Gemini, ChatGPT, Grok, Cursor, OpenCode) in HTML, Markdown, plaintext & CSIR."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -15,6 +15,7 @@ keywords = [
     "chatgpt", "claude", "gemini", "codex", "export", "transcript", "conversation",
     "markdown", "html", "offline", "privacy", "archive", "anthology",
     "session-manager", "agent-sessions", "spawn-tree",
+    "agent-session-renderer", "asr", "session-renderer", "readable-sessions",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -76,20 +77,25 @@ dependencies = ["markdown-it-py>=2.2,<5", "zstandard>=0.22", "ijson>=3.1,<4"]
 dev = ["pytest>=7", "pytest-cov>=4"]
 
 [project.urls]
-Homepage = "https://github.com/Prekzursil/llm-anthology"
-Source = "https://github.com/Prekzursil/llm-anthology"
-Issues = "https://github.com/Prekzursil/llm-anthology/issues"
+Homepage = "https://github.com/Prekzursil/agent-session-renderer"
+Source = "https://github.com/Prekzursil/agent-session-renderer"
+Issues = "https://github.com/Prekzursil/agent-session-renderer/issues"
 
 [project.scripts]
+agent-session-renderer = "llm_anthology.cli:main"
+asr = "llm_anthology.cli:main"
 llm-anthology = "llm_anthology.cli:main"
 anth = "llm_anthology.cli:main"
+ai-sessions-render = "llm_anthology.cli:main"
+aisr = "llm_anthology.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["llm_anthology"]
+packages = ["llm_anthology", "agent_session_renderer"]
 
 [tool.hatch.build.targets.sdist]
 include = [
     "/llm_anthology",
+    "/agent_session_renderer",
     "/tests",
     "/README.md",
     "/LICENSE",
@@ -113,8 +119,8 @@ pythonpath = ["."]
 testpaths = ["tests"]
 # Lean 100% coverage gate — every statement in llm_anthology/ must be exercised; the few
 # genuinely-unreachable defensive guards carry a justified `# pragma: no cover`.
-addopts = "-q --cov=llm_anthology --cov-report=term-missing --cov-fail-under=100"
+addopts = "-q --cov=llm_anthology --cov=agent_session_renderer --cov-report=term-missing --cov-fail-under=100"
 
 [tool.coverage.run]
 branch = true
-source = ["llm_anthology"]
+source = ["llm_anthology", "agent_session_renderer"]

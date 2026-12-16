@@ -11,6 +11,7 @@ Release. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+- **Canonical package & desktop cutover to `agent-session-renderer` (`asr`, `Agent Session Renderer`).** Published PyPI/npm identity is now `agent-session-renderer` with primary CLIs `agent-session-renderer` and `asr` plus full backward-compatible shims (`llm-anthology`, `anth`, `ai-sessions-render`, `aisr`), Python package alias `agent_session_renderer` alongside `llm_anthology`, and Tauri/AppContainer identity `com.agentsessionrenderer.cockpit` (`agent-session-renderer-cockpit-sidecar`).
 Batch 1 of the audit remediation — six work units, each traced to a measured finding in
 the gap inventory. The engine was never the problem: it has ingested downloaded ChatGPT,
 Claude, Codex and Gemini exports since the G-1 seam landed. What was broken was the
@@ -223,6 +224,6 @@ than an error, which is the class most worth knowing about.
   there would have produced a correctly-named package containing an engine that
   announces the previous version.
 
-[Unreleased]: https://github.com/Prekzursil/llm-anthology/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/Prekzursil/llm-anthology/releases/tag/v0.1.1
-[0.1.0]: https://github.com/Prekzursil/llm-anthology/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Prekzursil/agent-session-renderer/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Prekzursil/agent-session-renderer/releases/tag/v0.1.1
+[0.1.0]: https://github.com/Prekzursil/agent-session-renderer/releases/tag/v0.1.0

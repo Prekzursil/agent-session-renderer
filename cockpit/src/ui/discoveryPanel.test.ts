@@ -1012,11 +1012,11 @@ describe("buildProgressLabel", () => {
  *
  * `.scratch/perfect/_probe_cbdialog_locations.ps1` read the inputs the Rust resolver takes
  * (`base_dirs_with`, `lib.rs:598-612`) and each guard it must survive, and derived
- * `%LOCALAPPDATA%\LLM Anthology\anthology.sqlite` — absolute, non-roaming, non-UNC, on a
+ * `%LOCALAPPDATA%\Agent Session Renderer\anthology.sqlite` — absolute, non-roaming, non-UNC, on a
  * DRIVE_FIXED volume, with the parent directory already present. The user profile name is
  * replaced here so the fixture is not machine-specific; the SHAPE is the measured one.
  */
-const DEFAULT_INDEX = "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\anthology.sqlite";
+const DEFAULT_INDEX = "C:\\Users\\me\\AppData\\Local\\Agent Session Renderer\\anthology.sqlite";
 
 function appInfo(over: Partial<AppInfo> = {}): AppInfo {
   return {
@@ -1024,12 +1024,12 @@ function appInfo(over: Partial<AppInfo> = {}): AppInfo {
     version: "0.1.1",
     engine: "not-wired",
     locations: {
-      data_dir: "C:\\Users\\me\\AppData\\Local\\LLM Anthology",
+      data_dir: "C:\\Users\\me\\AppData\\Local\\Agent Session Renderer",
       index_path: DEFAULT_INDEX,
-      logs_dir: "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\logs",
-      cache_dir: "C:\\Users\\me\\AppData\\Local\\LLM Anthology\\cache",
-      exports_dir: "C:\\Users\\me\\Documents\\LLM Anthology",
-      grant_roots: ["C:\\Users\\me\\AppData\\Local\\LLM Anthology"],
+      logs_dir: "C:\\Users\\me\\AppData\\Local\\Agent Session Renderer\\logs",
+      cache_dir: "C:\\Users\\me\\AppData\\Local\\Agent Session Renderer\\cache",
+      exports_dir: "C:\\Users\\me\\Documents\\Agent Session Renderer",
+      grant_roots: ["C:\\Users\\me\\AppData\\Local\\Agent Session Renderer"],
     },
     locations_error: null,
     diagnostics: null,

@@ -59,18 +59,18 @@ const DIAGNOSTICS: EngineDiagnostics = {
   platform: { os: "windows", arch: "x86_64", family: "windows" },
   engine_stderr: [
     "Traceback (most recent call last):",
-    '  File "~\\AppData\\Local\\LLM Anthology\\engine\\Lib\\llm_anthology\\adapters\\chatgpt.py", line 214, in _walk',
+    '  File "~\\AppData\\Local\\Agent Session Renderer\\engine\\Lib\\llm_anthology\\adapters\\chatgpt.py", line 214, in _walk',
     "<redacted 41 chars>",
     "KeyError: <redacted 9 chars>",
   ].join("\n"),
   engine_stderr_cap_bytes: 65536,
   crash_file: {
-    path: "~\\AppData\\Local\\LLM Anthology\\logs\\engine-stderr.log",
+    path: "~\\AppData\\Local\\Agent Session Renderer\\logs\\engine-stderr.log",
     bytes: 812,
     cap_bytes: 262144,
   },
   previous_run: {
-    path: "~\\AppData\\Local\\LLM Anthology\\logs\\engine-stderr.prev.log",
+    path: "~\\AppData\\Local\\Agent Session Renderer\\logs\\engine-stderr.prev.log",
     bytes: 640,
     tail: "PermissionError:",
   },
@@ -81,7 +81,7 @@ function input(overrides: Partial<BundleInput> = {}): BundleInput {
     appVersion: "0.1.0",
     health: HEALTH,
     stats: STATS,
-    indexPath: "C:\\Users\\tester\\AppData\\Local\\LLM Anthology\\anthology.sqlite",
+    indexPath: "C:\\Users\\tester\\AppData\\Local\\Agent Session Renderer\\anthology.sqlite",
     diagnostics: DIAGNOSTICS,
     ...overrides,
   };
@@ -89,9 +89,9 @@ function input(overrides: Partial<BundleInput> = {}): BundleInput {
 
 describe("indexLabel — the one field that carries a username", () => {
   it("reduces a real Windows path to its basename and nothing more", () => {
-    expect(indexLabel("C:\\Users\\tester\\AppData\\Local\\LLM Anthology\\anthology.sqlite")).toBe(
-      "anthology.sqlite",
-    );
+    expect(
+      indexLabel("C:\\Users\\tester\\AppData\\Local\\Agent Session Renderer\\anthology.sqlite"),
+    ).toBe("anthology.sqlite");
   });
 
   it("reduces a POSIX path too, because the engine and its fixtures use those", () => {
@@ -144,7 +144,7 @@ describe("formatDiagnosticsBundle", () => {
     // The leak this module could add on its own. Every spelling, including one whose
     // basename is fine but whose directory names the user.
     for (const path of [
-      "C:\\Users\\tester\\AppData\\Local\\LLM Anthology\\anthology.sqlite",
+      "C:\\Users\\tester\\AppData\\Local\\Agent Session Renderer\\anthology.sqlite",
       "/home/tester/.local/share/llm-anthology/anthology.sqlite",
       "\\\\server\\share\\tester\\anthology.sqlite",
     ]) {

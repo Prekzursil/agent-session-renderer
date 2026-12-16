@@ -71,7 +71,7 @@ export interface EngineDiagnostics {
 // ---------------------------------------------------------------------------
 
 /** Header text. States the privacy contract, because both sides of a report need it. */
-export const BUNDLE_HEADER = "LLM Anthology diagnostics";
+export const BUNDLE_HEADER = "Agent Session Renderer diagnostics";
 
 /**
  * The privacy note. Written for the person PASTING, who is about to publish this: it says

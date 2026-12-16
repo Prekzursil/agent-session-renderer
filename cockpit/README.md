@@ -1,6 +1,6 @@
 # Cockpit
 
-Tauri v2 desktop shell for **LLM Anthology** (`llm_anthology`) — a local, offline cockpit for
+Tauri v2 desktop shell for **Agent Session Renderer** (`llm_anthology`) — a local, offline cockpit for
 browsing an AI-session corpus: the cross-provider spawn tree, FTS5 search, time-travel, diff,
 fidelity-gated export, and the absorbed session-management layer.
 
@@ -48,7 +48,7 @@ this UI went through four build phases without anyone ever looking at it.
     npm run tauri build    # release exe + the NSIS installer
 
 Output: `src-tauri/target/release/cockpit.exe` and
-`src-tauri/target/release/bundle/nsis/LLM Anthology_<version>_x64-setup.exe`.
+`src-tauri/target/release/bundle/nsis/Agent Session Renderer_<version>_x64-setup.exe`.
 
 ### Why the bundle target is NSIS and not `"all"`
 

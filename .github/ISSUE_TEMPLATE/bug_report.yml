@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in LLM Anthology did not work — an import that failed, a crash, a wrong result.
+description: Something in Agent Session Renderer did not work — an import that failed, a crash, a wrong result.
 title: "[bug] "
 labels: ["bug"]
 body:
@@ -25,7 +25,7 @@ body:
         2. If the app will not start, attach the crash file instead. It is the same
            allowlisted, home-relativized text, written continuously to a fixed location:
 
-           * Windows: `%LOCALAPPDATA%\LLM Anthology\logs\engine-stderr.log`
+           * Windows: `%LOCALAPPDATA%\Agent Session Renderer\logs\engine-stderr.log`
              (and `engine-stderr.prev.log` — the run BEFORE this one, which is the one you
              want after a crash-then-restart)
            * Linux: `~/.local/share/llm-anthology/logs/engine-stderr.log`
@@ -62,13 +62,13 @@ body:
         and the exception type are usually the whole answer.
       render: text
       placeholder: |
-        LLM Anthology diagnostics
+        Agent Session Renderer diagnostics
         app version: 0.1.0
         platform: windows x86_64 (windows)
         ...
         --- engine stderr (last 64 KiB, allowlisted) ---
         Traceback (most recent call last):
-          File "~\AppData\Local\LLM Anthology\engine\Lib\site-packages\llm_anthology\adapters\chatgpt.py", line 214, in _walk
+          File "~\AppData\Local\Agent Session Renderer\engine\Lib\site-packages\llm_anthology\adapters\chatgpt.py", line 214, in _walk
         <redacted 41 chars>
         KeyError: <redacted 9 chars>
     validations:

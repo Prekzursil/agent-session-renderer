@@ -29,7 +29,7 @@
  *   npx vite build
  *   export CARGO_TARGET_DIR=<scratch>          # optional; leaves a peer's build cache alone
  *   npx tauri build --no-bundle --config tools/csp_installed_debug.conf.json5
- *   node tools/probe_csp_installed.mjs --exe "<scratch>/release/LLM Anthology.exe"
+ *   node tools/probe_csp_installed.mjs --exe "<scratch>/release/Agent Session Renderer.exe"
  *
  * DETECTOR CONTROL -- run this too, or a "no violations" reading cannot be distinguished from
  * a probe that is not looking. Build the same thing with the policy nulled and assert the
@@ -55,7 +55,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
 
 const COCKPIT = dirname(dirname(fileURLToPath(import.meta.url)));
-const EXE = join(COCKPIT, "src-tauri", "target", "release", "LLM Anthology.exe");
+const EXE = join(COCKPIT, "src-tauri", "target", "release", "Agent Session Renderer.exe");
 const CONF = join(COCKPIT, "src-tauri", "tauri.conf.json");
 const PORT = 9222;
 
@@ -79,7 +79,7 @@ const shippedCsp = () => JSON.parse(readFileSync(CONF, "utf8")).app?.security?.c
 /** Kill any stray instance so a previous run cannot be mistaken for this one. */
 function killApp() {
   try {
-    execFileSync("taskkill", ["/F", "/IM", "LLM Anthology.exe"], { stdio: "ignore" });
+    execFileSync("taskkill", ["/F", "/IM", "Agent Session Renderer.exe"], { stdio: "ignore" });
   } catch {
     /* not running */
   }

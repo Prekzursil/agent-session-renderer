@@ -145,7 +145,7 @@ export const CHANGE_DESTINATION_LABEL = "Change…";
  * rests on this being answerable in practice and not merely in principle
  * (`.scratch/perfect/_probe_cbdialog_locations.ps1`): `%LOCALAPPDATA%` is set, survives
  * `reject_roaming`, and the derived
- * `%LOCALAPPDATA%\LLM Anthology\anthology.sqlite` is absolute, non-UNC and on a DRIVE_FIXED
+ * `%LOCALAPPDATA%\Agent Session Renderer\anthology.sqlite` is absolute, non-UNC and on a DRIVE_FIXED
  * volume whose parent directory already exists. UNVERIFIED on a domain profile whose
  * `%LOCALAPPDATA%` is redirected to a share — the settling experiment is to run that probe
  * there and read the drive type; the fallback below is what covers it either way.

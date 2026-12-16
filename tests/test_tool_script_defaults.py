@@ -40,7 +40,7 @@ self-defeating: a hardcoded checkout path in the docstring of the unit whose ent
 
 WHAT IS DELIBERATELY *NOT* REWRITTEN
 ------------------------------------
-`verify_installed.ps1`'s `$InstallDir` default (`$env:LOCALAPPDATA\\LLM Anthology`) is a
+`verify_installed.ps1`'s `$InstallDir` default (`$env:LOCALAPPDATA\\Agent Session Renderer`) is a
 MACHINE location -- where the installer puts the app -- not a repo location. Rewriting it
 repo-relative would break the script outright. `test_verify_installed_keeps_its_machine_path`
 pins it so a later over-eager sweep of "hardcoded paths" cannot take it with them; the
@@ -99,11 +99,12 @@ COCKPIT_PS1_GLOB = "cockpit/**/*.ps1"
 # other two name a checkout DIRECTORY literally, under the current name and under the remote's
 # name (`git remote get-url origin` ends `llm-anthology.git`, so a future rename is the obvious
 # next way to re-introduce this). Slashes are matched both ways because PowerShell accepts both.
-# Note `LLM Anthology` (spaced) is NOT matched -- that is the install directory, not a checkout.
+# Note `Agent Session Renderer` (spaced) is NOT matched -- that is the install directory, not a checkout.
 ORPHAN_MARKERS = (
     re.compile(r"\.local[\\/]+opt", re.IGNORECASE),
     re.compile(r"[\\/]ai-sessions-render[\\/]", re.IGNORECASE),
     re.compile(r"[\\/]llm-anthology[\\/]", re.IGNORECASE),
+    re.compile(r"[\\/]agent-session-renderer[\\/]", re.IGNORECASE),
 )
 
 # The anchor that makes a default survive a checkout move: it must be derived from the

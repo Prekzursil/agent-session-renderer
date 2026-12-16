@@ -19,7 +19,7 @@ One commit produces three artifacts that share one version number:
 |---|---|---|
 | `llm-anthology` wheel + sdist | PyPI | Trusted Publishing (OIDC), no stored token |
 | `llm-anthology` tarball | npm | OIDC once configured — **but see the first-publish problem** |
-| `LLM Anthology_<v>_x64-setup.exe` | attached to the GitHub Release | `GITHUB_TOKEN` |
+| `Agent Session Renderer_<v>_x64-setup.exe` | attached to the GitHub Release | `GITHUB_TOKEN` |
 
 Each one is built, then validated in a **tokenless** job (`permissions: {}`), then
 published from the *same* uploaded artifact. Never collapse those three jobs into one:

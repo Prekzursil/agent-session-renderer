@@ -28,7 +28,7 @@
       {
         // Repeated because a --config merge overwrites a conflicting key and app.windows is
         // an ARRAY -- omitting these would drop the real window's title and size.
-        title: "LLM Anthology",
+        title: "Agent Session Renderer",
         width: 1000,
         height: 700,
 

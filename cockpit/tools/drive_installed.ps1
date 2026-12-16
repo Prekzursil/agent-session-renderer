@@ -46,16 +46,16 @@ public class W {
   }
 }
 '@
-$exe = "$env:LOCALAPPDATA\LLM Anthology\LLM Anthology.exe"
+$exe = "$env:LOCALAPPDATA\Agent Session Renderer\Agent Session Renderer.exe"
 
 if ($Launch) {
-  Get-Process -Name 'LLM Anthology' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-Process -Name 'Agent Session Renderer' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 600
   $null = Start-Process -FilePath $exe -PassThru
   Start-Sleep -Milliseconds $SettleMs
 }
 
-$proc = Get-Process -Name 'LLM Anthology' -ErrorAction SilentlyContinue |
+$proc = Get-Process -Name 'Agent Session Renderer' -ErrorAction SilentlyContinue |
         Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $proc) { Write-Output "FAILED:drive no app window found"; exit 1 }
 $h = $proc.MainWindowHandle
@@ -112,7 +112,7 @@ $py = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction S
       Where-Object { $_.CommandLine -like '*llm_anthology.sidecar*' }
 if ($py) {
   foreach ($q in $py) {
-    $bundled = $q.ExecutablePath -like "*LLM Anthology\engine\python.exe"
+    $bundled = $q.ExecutablePath -like "*Agent Session Renderer\engine\python.exe"
     Write-Output "engine pid=$($q.ProcessId) bundled=$bundled"
     Write-Output "  cmd: $($q.CommandLine)"
   }
