@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   quality:
-    uses: Prekzursil/quality-zero-platform/.github/workflows/reusable-quality.yml@fd9e9011cf4b59fba0f34421e4c0c0133e729822
+    uses: Prekzursil/quality-zero-platform/.github/workflows/reusable-quality.yml@0e805dd9946ce626bb842a15ba120c80da557e2e
     with:
       deps-severity-floor: any
       # Interim bar, declared visibly per the reusable workflow's contract:
